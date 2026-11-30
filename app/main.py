@@ -199,7 +199,7 @@ def create_post(data:PostData,request:Request,u:User=Depends(current),db:Session
     return {"id":p.id,"body":p.body,"created_at":p.created_at.isoformat()}
 @app.get("/api/notifications")
 def notifications(u:User=Depends(current),db:Session=Depends(get_db)):
-    return [{"id:n.id,"text":n.text,"is_read":n.is_read} for n in db.scalars(select(Notification).where(Notification.user_id==u.id).order_by(Notification.created_at.desc()).limit(50))]
+    return [{"id":n.id,"text":n.text,"is_read":n.is_read} for n in db.scalars(select(Notification).where(Notification.user_id==u.id).order_by(Notification.created_at.desc()).limit(50))]
 @app.post("/api/conversations/{username}")
 def start_chat(username:str,request:Request,u:User=Depends(current),db:Session=Depends(get_db)):
     csrf(request); other=db.scalar(select(User).where(User.username==username.lower()))
@@ -222,7 +222,7 @@ def chats(u:User=Depends(current),db:Session=Depends(get_db)):
 @app.get("/api/conversations/{cid}/messages")
 def get_messages(cid:int,u:User=Depends(current),db:Session=Depends(get_db)):
     if not db.scalar(select(ConversationMember.id).where(ConversationMember.conversation_id==cid,ConversationMember.user_id==u.id)): raise HTTPException(404,"Conversation not found")
-    return [{"id:m.id,"body":m.body,"sender_id":m.sender_id,"created_at":m.created_at.isoformat()} for m in db.scalars(select(Message).where(Message.conversation_id==cid).order_by(Message.created_at.asc()).limit(200))]
+    return [{"id":m.id,"body":m.body,"sender_id":m.sender_id,"created_at":m.created_at.isoformat()} for m in db.scalars(select(Message).where(Message.conversation_id==cid).order_by(Message.created_at.asc()).limit(200))]
 @app.post("/api/conversations/{cid}/messages")
 def send_message(cid:int,data:MessageData,request:Request,u:User=Depends(current),db:Session=Depends(get_db)):
     csrf(request)
