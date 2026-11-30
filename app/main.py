@@ -486,9 +486,8 @@ def decide_follow_request(
 
 
 @app.get("/api/users")
-def search_users(q: str = "", request: Request = None, db: Session = Depends(get_db)):
+def search_users(request: Request, q: str = "", db: Session = Depends(get_db)):
     term = "%" + q[:40] + "%"
-    viewer = optional_user(request, db) if request else None
     users = db.scalars(select(User).where(
         or_(User.username.ilike(term), User.display_name.ilike(term))
     ).limit(30)).all()
