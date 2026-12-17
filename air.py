@@ -701,9 +701,6 @@ def can_warn(actor_id: int, target_id: int) -> tuple:
     if target_priority >= actor_priority:
         return False, "❌ Нельзя предупредить пользователя с равным или более высоким уровнем"
 
-    if actor_priority == 2 and is_vip_active(target_id):
-        return False, "❌ VIP защищён от предупреждений"
-
     return True, ""
 
 # =====================================
@@ -7262,7 +7259,6 @@ async def cmd_vipinfo(message: Message):
             f"🏦 <b>Улучшенный банк:</b>\n└─ 1%/час (вместо 0.5%)\n└─ Лимит: 1 000 000 msg\n"
             f"🎁 <b>Двойной daily:</b>\n└─ 1000 msg\n└─ 7-й день: 5000 msg\n"
             f"🎭 <b>Безлимитный ник</b>\n"
-            f"🛡️ <b>Защита от warn</b>\n"
             f"👑 <b>Продлить:</b> /buyvip [дни]",
             parse_mode="HTML"
         )
@@ -7272,7 +7268,7 @@ async def cmd_vipinfo(message: Message):
             "Что даёт VIP:\n"
             "🎰 Кулдаун казино 10 сек | 🎱 Кулдаун /ball 2 мин (вместо 5)\n"
             "🏦 Банк 2%/час | 🎁 Двойной daily\n"
-            "🎭 Безлимитный /nick | 🛡️ частичная защита от warn\n"
+            "🎭 Безлимитный /nick\n"
             "💰 <b>Цена:</b> 4000 msg / 7 дней\n"
             "└─ Купить: /buyvip [дни]",
             parse_mode="HTML"
