@@ -50,7 +50,7 @@ def pg():
 # на одном Dispatcher и используют один экземпляр Bot.
 from air import bot, dp
 
-MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1793434826-8925-ayzen.bothost.tech").strip().rstrip("/")
+MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1797485751-7971-ayzen.bothost.tech").strip().rstrip("/")
 
 # =====================================
 #  ИГРОВАЯ ЛОГИКА (точная копия из air.py)
