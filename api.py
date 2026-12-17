@@ -10,9 +10,7 @@ from aiohttp import web
 import aiohttp_cors
 from datetime import datetime, timedelta
 import time
-
-import psycopg2
-from psycopg2 import pool
+from contextlib import contextmanager
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
@@ -28,41 +26,37 @@ from database import (
     get_case_cooldown, set_case_cooldown, get_couple_info, wedding_case_get_cooldown,
     wedding_case_set_cooldown, bank_get, is_hide_balance_active, get_nick,
     ensure_user, log_payment, has_charge_id, get_next_payment_number,
-    save_payment_code,
+    save_payment_code, get_conn, release_conn,
 )
 
 # =====================================
-#  ПОДКЛЮЧЕНИЕ К POSTGRESQL (общая база с первым ботом)
+#  ПОДКЛЮЧЕНИЕ К ОБЩЕЙ SQLITE-БАЗЕ
 # =====================================
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://USER:PASSWORD@HOST:5432/DBNAME"   # ← вставь ту же ссылку от bothost
-)
-
-db_pool = pool.ThreadedConnectionPool(minconn=1, maxconn=10, dsn=DATABASE_URL)
-
+@contextmanager
 def pg():
-    """Соединение из пула с autocommit."""
-    class _Ctx:
-        def __enter__(self):
-            self.conn = db_pool.getconn()
-            self.conn.autocommit = True
-            return self.conn
-        def __exit__(self, *exc):
-            db_pool.putconn(self.conn)
-            return False
-    return _Ctx()
+    """Контекстное соединение с той же SQLite-базой, что использует основной бот."""
+    conn = get_conn()
+    conn.isolation_level = None
+    try:
+        yield conn
+    finally:
+        release_conn(conn)
 
 # =====================================
 #  СВОЙ БОТ (второй токен)
 # =====================================
 
-BOT_TOKEN = os.getenv("API_BOT_TOKEN", "ВСТАВЬ_СЮДА_ТОКЕН_ВТОРОГО_БОТА")
-bot = Bot(token=BOT_TOKEN)
+WEBAPP_BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+API_BOT_TOKEN = os.getenv("API_BOT_TOKEN", "").strip()
+if not WEBAPP_BOT_TOKEN:
+    raise RuntimeError("Не задан BOT_TOKEN — нужен токен бота, который открывает мини-приложение.")
+if not API_BOT_TOKEN:
+    raise RuntimeError("Не задан API_BOT_TOKEN — нужен токен отдельного бота для платежей мини-приложения.")
+bot = Bot(token=API_BOT_TOKEN)
 dp = Dispatcher()
 
-MINI_APP_URL = "https://bot-1793434826-8925-ayzen.bothost.tech"
+MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1793434826-8925-ayzen.bothost.tech").strip().rstrip("/")
 
 # =====================================
 #  ИГРОВАЯ ЛОГИКА (точная копия из air.py)
@@ -266,7 +260,7 @@ def validate_init_data(init_data: str) -> dict:
         if not hash_str:
             return None
         data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(parsed_data.items()))
-        secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+        secret_key = hmac.new(b"WebAppData", WEBAPP_BOT_TOKEN.encode(), hashlib.sha256).digest()
         calculated_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
         if calculated_hash == hash_str:
             return json.loads(parsed_data.get('user', '{}'))
@@ -289,7 +283,7 @@ async def get_avatar_url(user_id):
         if photos.total_count > 0:
             file_id = photos.photos[0][-1].file_id
             file_info = await bot.get_file(file_id)
-            url = f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_info.file_path}"
+            url = f"https://api.telegram.org/file/bot{API_BOT_TOKEN}/{file_info.file_path}"
             _avatar_cache[user_id] = (url, now)
             return url
     except Exception as e:
@@ -836,9 +830,7 @@ async def start_bot():
         print(f"[API] ❌ ОШИБКА БОТА: {e}")
 
 async def on_startup(app):
-    print("[API] Инициализация БД...")
-    init_db()
-    treasury_ensure()
+    print("[API] SQLite-база уже подготовлена общим запускателем.")
     asyncio.create_task(start_bot())
 
 app = web.Application()

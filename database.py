@@ -1,41 +1,78 @@
 from datetime import datetime, timedelta, timezone
 
-
 import os
-import psycopg2
-from psycopg2.pool import ThreadedConnectionPool
+import re
+import sqlite3
 
-# ═══════════════════════════════════════════════════════
-#  PostgreSQL (bothost) — единая база данных
-# ═══════════════════════════════════════════════════════
-# Ссылка берётся из переменной окружения DATABASE_URL.
-# Если её нет — берётся значение ниже (вставь свою строку).
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://USER:PASSWORD@HOST:5432/DBNAME"
-)
+# Единая файловая SQLite-база для бота и мини-приложения.
+DB_PATH = os.path.abspath(os.getenv("DB_PATH", "/app/data/game.sqlite3"))
 
-_pool = None
 
-def _pool_get():
-    """Ленивая инициализация пула соединений."""
-    global _pool
-    if _pool is None:
-        _pool = ThreadedConnectionPool(minconn=1, maxconn=10, dsn=DATABASE_URL)
-    return _pool
+class SQLiteCursor(sqlite3.Cursor):
+    """Совместимость SQL-запросов проекта с SQLite."""
+
+    def _translate(self, sql):
+        info_schema = re.search(
+            r"SELECT\s+column_name\s+FROM\s+information_schema\.columns\s+WHERE\s+table_name\s*=\s*'([a-zA-Z0-9_]+)'",
+            sql,
+            re.IGNORECASE,
+        )
+        if info_schema:
+            table = info_schema.group(1)
+            sql = f"SELECT name AS column_name FROM pragma_table_info('{table}')"
+        sql = re.sub(r"\bBIGSERIAL\b", "INTEGER", sql, flags=re.IGNORECASE)
+        sql = re.sub(r"\bBIGINT\b", "INTEGER", sql, flags=re.IGNORECASE)
+        return sql.replace("%s", "?")
+
+    def execute(self, sql, parameters=()):
+        return super().execute(self._translate(sql), parameters or ())
+
+    def executemany(self, sql, seq_of_parameters):
+        return super().executemany(self._translate(sql), seq_of_parameters)
+
+
+class SQLiteConnection(sqlite3.Connection):
+    def cursor(self, factory=None):
+        return super().cursor(factory or SQLiteCursor)
+
 
 def get_conn():
-    """Взять соединение из пула."""
-    return _pool_get().getconn()
+    """Открывает соединение с общей файловой базой."""
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    conn = sqlite3.connect(
+        DB_PATH, timeout=30, check_same_thread=False, factory=SQLiteConnection
+    )
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
 
 def release_conn(conn):
-    """Вернуть соединение в пул (сбрасывая незакоммиченное)."""
+    """Откатывает незавершённую транзакцию и закрывает соединение."""
     try:
-        if not conn.closed:
-            conn.rollback()
-        _pool_get().putconn(conn)
+        if conn is not None:
+            if conn.in_transaction:
+                conn.rollback()
+            conn.close()
     except Exception:
         pass
+
+
+def backup_database(destination):
+    """Создаёт согласованную резервную копию SQLite при активной работе."""
+    os.makedirs(os.path.dirname(os.path.abspath(destination)), exist_ok=True)
+    source = get_conn()
+    target = sqlite3.connect(destination)
+    try:
+        source.backup(target)
+        target.commit()
+    finally:
+        target.close()
+        release_conn(source)
+
+
 BOT_TREASURY_ID = 8572154161
 OWNER_ID = 7564741700
 
@@ -2012,7 +2049,7 @@ def get_shop_items(visible_filter: str = None):
         else:
             allowed = ("all",)
 
-        placeholders = ",".join("%s" * len(allowed))
+        placeholders = ",".join(["%s"] * len(allowed))
         cur.execute(
             f"SELECT id, name, price, effect_type, duration_hours, "
             f"limit_total, limit_per_user, visible_to, sold_count "
@@ -2070,7 +2107,7 @@ def add_access(user_id: int, level: str, added_by: int) -> bool:
         )
         conn.commit()
         result = True
-    except psycopg2.IntegrityError:
+    except sqlite3.IntegrityError:
         result = False
     release_conn(conn)
     return result
@@ -2688,7 +2725,7 @@ def unlock_achievement(user_id: int, ach_id: str) -> bool:
         )
         conn.commit()
         result = True
-    except psycopg2.IntegrityError:
+    except sqlite3.IntegrityError:
         result = False
     release_conn(conn)
     return result
@@ -3200,7 +3237,7 @@ def promo_create(code: str, reward_type: str, reward_value: int, max_uses: int =
         )
         conn.commit()
         return True
-    except psycopg2.IntegrityError:
+    except sqlite3.IntegrityError:
         return False
     finally:
         release_conn(conn)
@@ -3509,7 +3546,7 @@ def pet_add(user_id: int, pet_type: str, pet_name: str) -> int:
         )
         conn.commit()
         return cur.lastrowid
-    except psycopg2.IntegrityError:
+    except sqlite3.IntegrityError:
         return 0
     except Exception as e:
         print(f"[DB] pet_add error: {e}")
@@ -3593,7 +3630,7 @@ def pet_rename(pet_id: int, new_name: str) -> bool:
         )
         conn.commit()
         return cur.rowcount > 0
-    except psycopg2.IntegrityError:
+    except sqlite3.IntegrityError:
         return False
     finally:
         release_conn(conn)

@@ -18,8 +18,6 @@ import io
 from aiogram.types import BufferedInputFile
 import asyncio
 import random
-import psycopg2
-from psycopg2.pool import ThreadedConnectionPool
 import time
 from datetime import datetime, timedelta, timezone
 from database import (
@@ -74,6 +72,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     clear_bot_soon,
     get_all_user_ids,
     get_case_cooldown, set_case_cooldown, clear_case_cooldown,
+    DB_PATH, backup_database, get_conn, release_conn,
     init_db, ensure_user, get_user, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily,
@@ -100,7 +99,9 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     WARN_LIMIT, WARN_BAN_DAYS,
 )
 
-TOKEN = "8572154161:AAH3_wxTdUYoFfQFwDYKZ2xRoElza_YO-RA"
+TOKEN = os.getenv("BOT_TOKEN", "").strip()
+if not TOKEN:
+    raise RuntimeError("Не задан BOT_TOKEN — добавь токен основного Telegram-бота в переменные окружения.")
 
 AI_LIMIT_NORMAL = 10
 AI_LIMIT_VIP = 20
@@ -110,35 +111,24 @@ user_text_requests: dict[int, list[datetime]] = {}
 BOT_USERNAME = "Aminka_Ai_bot"
 OWNER_IDS = {7564741700}
 # =====================================
-#  ПОДКЛЮЧЕНИЕ К POSTGRESQL (bothost)
+#  ПОДКЛЮЧЕНИЕ К ОБЩЕЙ SQLITE-БАЗЕ
 # =====================================
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://bothost_db_54e8f999599b:djZ7bxuuI0DfNoy0P2bpYRz2tHQ0CBOTanXTirQXu7A@node1.pghost.ru:16344/bothost_db_54e8f999599b")
-
-_pg_pool = None
-
 def pg():
-    """Соединение из пула с autocommit."""
-    global _pg_pool
-    if _pg_pool is None:
-        _pg_pool = ThreadedConnectionPool(1, 10, dsn=DATABASE_URL)
-    conn = _pg_pool.getconn()
-    conn.autocommit = True
+    """Совместимое имя для существующих обработчиков; использует SQLite-файл."""
+    conn = get_conn()
+    conn.isolation_level = None
     return conn
 
 def pg_close(conn):
-    """Возвращает соединение в пул."""
-    try:
-        _pg_pool.putconn(conn)
-    except Exception:
-        pass
+    release_conn(conn)
 
 # =====================================
 #  АВТО-БЭКАП БАЗЫ ДАННЫХ
 # =====================================
 
 BACKUP_OWNER_ID = 7564741700       # кому отправлять бэкапы
-BACKUP_DB_PATH = None              # не используется: база в PostgreSQL
+BACKUP_DB_PATH = DB_PATH
 
 BACKUP_CHECK_INTERVAL = 60         # раз в 60 секунд проверяем
 # Игровые таймауты (нужны до watchdog'ов)
@@ -3821,7 +3811,7 @@ async def cb_couple_gift(callback: CallbackQuery):
 #  /start
 # =====================================
 START_PHOTO = "AgACAgIAAxkBAAIMWWrOF8WYyyI6YFFdt1voAAGprg0H-AACNB9rG471cUotKqhmO_sDxAEAAwIAA3gAAz0E"
-MINI_APP_URL = "https://bot-1793434826-8925-ayzen.bothost.tech/?v=2"
+MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1793434826-8925-ayzen.bothost.tech/?v=2").strip()
 CHANNEL_URL = "https://t.me/Amina_updates"
 
 @dp.message(Command("start"))
@@ -12930,13 +12920,10 @@ async def cmd_status(message: Message):
     except Exception as e:
         ping_text = f"❌ ошибка: {e}"
 
-    # ─── Размер БД (PostgreSQL) ───
+    # ─── Размер локальной SQLite-базы ───
     try:
-        c = pg()
-        cur2 = c.cursor()
-        cur2.execute("SELECT pg_database_size(current_database())")
-        db_text = f"{cur2.fetchone()[0] / (1024 * 1024):.2f} МБ"
-        pg_close(c)
+        db_bytes = os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0
+        db_text = f"{db_bytes / (1024 * 1024):.2f} МБ"
     except Exception:
         db_text = "?"
 
@@ -12972,7 +12959,7 @@ async def cmd_status(message: Message):
     # ─── Последний бэкап ───
     last_backup_text = "не найден"
     try:
-        backups = [f for f in os.listdir("/tmp") if f.startswith("users_backup_") and f.endswith(".sql")]
+        backups = [f for f in os.listdir("/tmp") if f.startswith("users_backup_") and f.endswith(".sqlite3")]
         if backups:
             latest = max(backups, key=lambda f: os.path.getmtime(os.path.join("/tmp", f)))
             mtime = os.path.getmtime(os.path.join("/tmp", latest))
@@ -13158,7 +13145,7 @@ def _cleanup_old_backups():
         removed = 0
 
         for filename in os.listdir("."):
-            if not filename.startswith("users_backup_") or not filename.endswith(".db"):
+            if not filename.startswith("users_backup_") or not filename.endswith(".sqlite3"):
                 continue
 
             filepath = os.path.join(".", filename)
@@ -13179,60 +13166,35 @@ def _cleanup_old_backups():
 # бэкап базы данных
 # =====================================
 async def _db_backup_loop():
-    """
-    Каждые 2 часа делает дамп PostgreSQL через pg_dump
-    и отправляет файл владельцу в ЛС.
-    """
-    import subprocess
-
+    """Каждые два часа создаёт резервную копию SQLite и отправляет владельцу."""
     last_backup_time = 0
-    BACKUP_INTERVAL = 2 * 60 * 60  # 2 часа в секундах
+    backup_interval = 2 * 60 * 60
 
     while True:
         try:
             now = time.time()
-
-            if now - last_backup_time >= BACKUP_INTERVAL:
+            if now - last_backup_time >= backup_interval:
                 time_str = datetime.now().strftime("%d.%m_%H-%M")
-                backup_filename = f"/tmp/users_backup_{time_str}.sql"
-
+                backup_filename = f"/tmp/users_backup_{time_str}.sqlite3"
                 try:
-                    # Дамп PostgreSQL (требуется установленный pg_dump на хостинге)
-                    proc = subprocess.run(
-                        ["pg_dump", DATABASE_URL, "-f", backup_filename],
-                        capture_output=True, text=True, timeout=300,
-                    )
-                    if proc.returncode != 0:
-                        raise RuntimeError((proc.stderr or "").strip()[:300])
-
-                    # Отправляем файл в ЛС
-                    doc = FSInputFile(backup_filename)
+                    backup_database(backup_filename)
                     await bot.send_document(
                         chat_id=BACKUP_OWNER_ID,
-                        document=doc,
-                        caption=f"📦 <b>Бэкап базы данных</b>\n└─ Время: {datetime.now().strftime('%d.%m.%Y %H:%M')}",
-                        parse_mode="HTML"
+                        document=FSInputFile(backup_filename),
+                        caption=(
+                            "📦 <b>Резервная копия базы данных</b>\\n"
+                            f"└─ Время: {datetime.now().strftime('%d.%m.%Y %H:%M')}"
+                        ),
+                        parse_mode="HTML",
                     )
-
-                    print(f"[BACKUP] ✅ Бэкап успешно отправлен: {backup_filename}")
-
-                    # Удаляем локальный файл после отправки (чтобы не забивать диск)
+                    print(f"[BACKUP] ✅ SQLite-копия отправлена: {backup_filename}")
+                    last_backup_time = now
+                finally:
                     if os.path.exists(backup_filename):
                         os.remove(backup_filename)
-
-                    # Обновляем время последнего бэкапа
-                    last_backup_time = now
-
-                except Exception as e:
-                    print(f"[BACKUP] ❌ Ошибка при создании/отправке: {e}")
-
         except Exception as e:
-            print(f"[BACKUP] ❌ Ошибка цикла: {e}")
-
-        # Проверяем каждую минуту, не пора ли делать бэкап
+            print(f"[BACKUP] ❌ Ошибка резервного копирования: {e}")
         await asyncio.sleep(60)
-# =====================================
-
 
 
 # =====================================
