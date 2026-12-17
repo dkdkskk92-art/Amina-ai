@@ -3491,7 +3491,8 @@ def build_bank_text_and_kb(user_id):
     info = bank_get(user_id)
     vip = is_vip_active(user_id)
     rate = 0.02 if vip else 0.01
-    rate_text = "2%" if vip else "1%"
+    interval_hours = 2 if vip else 4
+    rate_text = ("2%" if vip else "1%") + f" каждые {interval_hours} ч."
 
     # ─── Премиум только для VIP ───
     def e(emoji_id, fallback):
@@ -3507,25 +3508,33 @@ def build_bank_text_and_kb(user_id):
     total_earned = info["total_earned"]
     earned_now = info["earned_now"]
 
-    # ─── Прогноз на 10ч и 24ч (сложный процент) ───
+    # ─── Прогноз на 10ч и 24ч с учётом периодичности ───
+    payouts_10h = 10 // interval_hours
+    payouts_24h = 24 // interval_hours
     if balance > 0:
-        forecast_10h = int(balance * ((1 + rate) ** 10 - 1))
-        forecast_24h = int(balance * ((1 + rate) ** 24 - 1))
+        forecast_10h = int(balance * ((1 + rate) ** payouts_10h - 1))
+        forecast_24h = int(balance * ((1 + rate) ** payouts_24h - 1))
     else:
         forecast_10h = 0
         forecast_24h = 0
 
-    # ─── Время до начисления ───
+    # ─── Время до следующего начисления ───
     now_kr = datetime.now(timezone(timedelta(hours=7))).replace(tzinfo=None)
-    minutes_passed = now_kr.minute
-    minutes_left = 60 - minutes_passed
-    if minutes_left == 60:
-        minutes_left = 0
+    try:
+        last_interest = datetime.fromisoformat(info["last_interest_at"])
+    except (TypeError, ValueError):
+        last_interest = now_kr
+    interval_seconds = interval_hours * 3600
+    elapsed_seconds = max(0, int((now_kr - last_interest).total_seconds()))
+    remaining_seconds = interval_seconds - (elapsed_seconds % interval_seconds)
+    if remaining_seconds == interval_seconds:
+        remaining_seconds = 0
+    hours_left, remainder = divmod(remaining_seconds, 3600)
+    minutes_left = (remainder + 59) // 60
 
     # Прогресс-бар (10 сегментов)
-    filled = int((minutes_passed / 60) * 10)
-    if filled > 10:
-        filled = 10
+    progress = min(1, (elapsed_seconds % interval_seconds) / interval_seconds)
+    filled = min(10, int(progress * 10))
     bar = "▰" * filled + "▱" * (10 - filled)
 
     # ─── Место в топе банков ───
@@ -3548,7 +3557,7 @@ def build_bank_text_and_kb(user_id):
         f"{E_BANK} <b>Твой банк</b>{vip_mark}",
         "",
         f"└─ {E_MONEY} На счету: <b>{balance:,}</b> msg",
-        f"└─ {E_RATE} Ставка: <b>{rate_text} в час</b>",
+        f"└─ {E_RATE} Ставка: <b>{rate_text}</b>",
         "",
     ]
 
@@ -3558,7 +3567,8 @@ def build_bank_text_and_kb(user_id):
         lines.append(f"└─ За 24ч: <b>+{forecast_24h:,}</b> msg")
         lines.append("")
 
-    lines.append(f"⏳ <b>До начисления:</b> {minutes_left} мин")
+    time_left_text = f"{hours_left} ч. {minutes_left} мин." if hours_left else f"{minutes_left} мин."
+    lines.append(f"⏳ <b>До начисления:</b> {time_left_text}")
     lines.append(f"{bar}")
 
     if earned_now > 0:
