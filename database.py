@@ -915,6 +915,51 @@ def get_last_daily(user_id: int):
     return row[0]
 
 
+
+def claim_daily_if_available(user_id: int, amount: int = 0, cooldown_hours: int = 24) -> bool:
+    """Атомарно резервирует ежедневную награду и начисляет её не более одного раза за кулдаун."""
+    now = datetime.now()
+    now_iso = now.isoformat()
+    cutoff = (now - timedelta(hours=cooldown_hours)).isoformat()
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "UPDATE users SET last_daily = %s "
+            "WHERE user_id = %s AND (last_daily IS NULL OR last_daily <= %s)",
+            (now_iso, user_id, cutoff)
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False
+
+        # В браке ежедневная награда поступает в общий баланс пары.
+        if amount:
+            if is_married(user_id):
+                cur.execute(
+                    "UPDATE marriages SET balance = balance + %s "
+                    "WHERE user1_id = %s OR user2_id = %s",
+                    (amount, user_id, user_id)
+                )
+            else:
+                cur.execute(
+                    "UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s",
+                    (amount, user_id)
+                )
+            cur.execute(
+                "INSERT INTO transactions (from_id, to_id, amount, kind, created_at) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (user_id, user_id, amount, "daily", now_iso)
+            )
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] claim_daily_if_available error: {e}")
+        return False
+    finally:
+        release_conn(conn)
+
 def claim_daily(user_id: int, amount: int):
     """Клеймит daily и начисляет msg. Атомарная."""
     now_iso = datetime.now().isoformat()
