@@ -19,7 +19,7 @@ from aiogram.types import (
 )
 
 from database import (
-    get_user, get_balance, get_user_level, claim_daily, get_last_daily,
+    get_user, get_balance, get_user_level, claim_daily, claim_daily_if_available, get_last_daily,
     add_balance, is_vip_active, init_db, treasury_ensure, get_user_rank,
     get_spouse, get_reputation, get_daily_streak, get_top, give_vip_days,
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
@@ -255,15 +255,21 @@ LOCAL_CASES = {
 
 def validate_init_data(init_data: str) -> dict:
     try:
-        parsed_data = dict(urllib.parse.parse_qsl(init_data))
+        parsed_data = dict(urllib.parse.parse_qsl(init_data, keep_blank_values=True))
         hash_str = parsed_data.pop('hash', None)
         if not hash_str:
+            return None
+        auth_date = int(parsed_data.get('auth_date', '0'))
+        now_ts = int(time.time())
+        # Не принимаем подписи старше суток и данные из будущего.
+        if auth_date <= 0 or auth_date > now_ts + 60 or now_ts - auth_date > 86400:
             return None
         data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(parsed_data.items()))
         secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
         calculated_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
-        if calculated_hash == hash_str:
-            return json.loads(parsed_data.get('user', '{}'))
+        if hmac.compare_digest(calculated_hash, hash_str):
+            user = json.loads(parsed_data.get('user', '{}'))
+            return user if isinstance(user, dict) and user.get('id') else None
         return None
     except Exception as e:
         print(f"[API] Ошибка валидации: {e}")
@@ -422,6 +428,9 @@ async def handle_spin_wheel(request):
         if roll <= acc:
             chosen = p
             break
+    # Атомарно фиксируем ежедневное получение до выдачи приза.
+    if not claim_daily_if_available(user_id, 0, cooldown_hours=24):
+        return web.json_response({"error": "Колесо уже крутили сегодня"}, status=400)
     if chosen["type"] == "msg":
         add_balance(user_id, chosen["value"])
         log_transaction(user_id, user_id, chosen["value"], "daily_wheel")
@@ -431,7 +440,6 @@ async def handle_spin_wheel(request):
         msg = f"👑 Выигрыш: VIP на {chosen['value']} дн."
     else:
         msg = "💨 Увы, сегодня пусто."
-    claim_daily(user_id, 0)
     return web.json_response({"success": True, "prize": chosen, "msg": msg, "new_balance": get_balance(user_id)})
 
 async def handle_get_top(request):
