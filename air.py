@@ -108,7 +108,7 @@ AI_LIMIT_VIP = 20
 AI_WINDOW = timedelta(minutes=1)
 user_text_requests: dict[int, list[datetime]] = {}
 
-BOT_USERNAME = "Aminka_Ai_bot"
+BOT_USERNAME = "AminaGame"
 OWNER_IDS = {7564741700}
 # =====================================
 #  ПОДКЛЮЧЕНИЕ К ОБЩЕЙ SQLITE-БАЗЕ
@@ -262,7 +262,7 @@ REFERRAL_THRESHOLD = 20   # сколько сообщений должен на�
 REFERRAL_VIP_DAYS = 2     # VIP приглашённому
 REFERRAL_MAX_PER_DAY = 4  # максимум наград в 24ч
 
-BOT_USERNAME = "Aminka_Ai_bot"
+BOT_USERNAME = "AminaGame"
 # Модерация через профиль
 BAN_MIN_DAYS = 0
 BAN_MAX_DAYS = 30
@@ -1953,7 +1953,7 @@ async def cmd_promo(message: Message):
             "Использование:\n"
             "└─ <code>/promo КОД</code>\n\n"
             "💡 Промокоды публикуются в канале:\n"
-            "└─ @Amina_updates",
+            "└─ @updatesAmina",
             parse_mode="HTML"
         )
         return
@@ -3862,7 +3862,7 @@ async def cb_couple_gift(callback: CallbackQuery):
 # =====================================
 START_PHOTO = "AgACAgIAAxkBAAIMWWrOF8WYyyI6YFFdt1voAAGprg0H-AACNB9rG471cUotKqhmO_sDxAEAAwIAA3gAAz0E"
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1793434826-8925-ayzen.bothost.tech/?v=2").strip()
-CHANNEL_URL = "https://t.me/Amina_updates"
+CHANNEL_URL = "https://t.me/updatesAmina"
 
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
@@ -4429,8 +4429,8 @@ async def cb_help_admin(callback: CallbackQuery):
 # =====================================
 
 BROADCAST_CHANNEL_ID = -1003354891084
-BROADCAST_OWNER_LINK = "https://t.me/Kaoruko_off"
-BROADCAST_CHANNEL_LINK = "https://t.me/Amina_updates"
+BROADCAST_OWNER_LINK = "https://t.me/AntonVodka"
+BROADCAST_CHANNEL_LINK = "https://t.me/updatesAmina"
 
 # Временное хранилище: { owner_id: { text, photo_id, entities } }
 _broadcast_drafts: dict = {}
@@ -5074,7 +5074,7 @@ async def cmd_paysupport(message: Message):
     await message.answer(
         "💬 <b>Поддержка по платежам</b>\n\n"
         "Если платёж прошёл, но msg не начислились — напишите:\n"
-        "└─ t.me/Kaoruko_off\n\n"
+        "└─ t.me/AntonVodka\n\n"
         "При обращении укажите:\n"
         "└─ ID платежа (из чека Telegram)\n"
         "└─ Дату и сумму",
@@ -5086,9 +5086,9 @@ async def cmd_paysupport(message: Message):
 # =====================================
 
 CHANNEL_ID = -1003354891084
-CHANNEL_LINK = "https://t.me/Amina_updates"
-BOT_LINK = "https://t.me/Aminka_Ai_bot"
-OWNER_LINK = "https://t.me/Kaoruko_off"
+CHANNEL_LINK = "https://t.me/updatesAmina"
+BOT_LINK = "https://t.me/AminaGame"
+OWNER_LINK = "https://t.me/AntonVodka"
 
 
 @dp.message(Command("post"))
@@ -5148,7 +5148,7 @@ async def cmd_post(message: Message):
 
         await message.answer(
             f"✅ <b>Пост опубликован</b>\n\n"
-            f"└─ Канал: @Amina_updates\n"
+            f"└─ Канал: @updatesAmina\n"
             f"└─ ID сообщения: <code>{sent.message_id}</code>\n\n"
             f"💡 Если нужно исправить — отредактируй вручную",
             parse_mode="HTML"
@@ -13131,11 +13131,11 @@ async def cmd_channel(message: Message):
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
             text="📢 Канал с новостями",
-            url="https://t.me/Amina_updates"
+            url="https://t.me/updatesAmina"
         )],
         [InlineKeyboardButton(
             text="💬 Наша группа",
-            url="https://t.me/chat_games_Gojo"
+            url="https://t.me/FavoritesChat"
         )]
     ])
 
