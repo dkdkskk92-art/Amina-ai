@@ -262,6 +262,9 @@ def init_db():
             created_at               TEXT
         )
     """)
+    # Enforce one database record per Telegram charge_id.
+    cur.execute("DELETE FROM payments WHERE telegram_charge_id IS NOT NULL AND telegram_charge_id != '' AND id NOT IN (SELECT MIN(id) FROM payments WHERE telegram_charge_id IS NOT NULL AND telegram_charge_id != '' GROUP BY telegram_charge_id)")
+    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_telegram_charge_id ON payments(telegram_charge_id) WHERE telegram_charge_id IS NOT NULL AND telegram_charge_id != ''")
     cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'payments'")
     payments_cols = {row[0] for row in cur.fetchall()}
     if "payment_code" not in payments_cols:
@@ -493,6 +496,64 @@ def log_payment(user_id: int, stars: int, msg: int,
     conn.commit()
     release_conn(conn)
 
+
+def process_star_payment(user_id: int, stars: int, telegram_charge_id: str, provider_charge_id: str, reward_type: str, reward_value: int = 0):
+    """Атомарно фиксирует charge_id и выдаёт оплаченный товар."""
+    if not telegram_charge_id or stars <= 0 or reward_type not in ('msg', 'vip', 'lcase_msg', 'lcase_vip', 'refund') or reward_value < 0:
+        return {'ok': False, 'error': 'invalid_payment'}
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute('INSERT INTO payments (user_id, stars_amount, msg_amount, telegram_charge_id, provider_charge_id, created_at) VALUES (%s, %s, 0, %s, %s, %s)', (user_id, stars, telegram_charge_id, provider_charge_id or '', datetime.now().isoformat()))
+        payment_id = cur.lastrowid
+        result = {'ok': True, 'duplicate': False, 'balance': None, 'vip_until': None, 'payment_code': None}
+        if reward_type in ('msg', 'lcase_msg'):
+            amount = int(reward_value)
+            cur.execute('SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1', (user_id, user_id))
+            marriage = cur.fetchone()
+            if marriage:
+                cur.execute('UPDATE marriages SET balance = balance + %s WHERE id = %s', (amount, marriage[0]))
+                cur.execute('SELECT balance FROM marriages WHERE id = %s', (marriage[0],))
+                result['balance'] = cur.fetchone()[0]
+            else:
+                cur.execute('UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s', (amount, user_id))
+                if cur.rowcount != 1: raise RuntimeError('user_not_found')
+                cur.execute('SELECT msg_count FROM users WHERE user_id = %s', (user_id,))
+                result['balance'] = cur.fetchone()[0]
+            cur.execute('UPDATE payments SET msg_amount = %s WHERE id = %s', (amount, payment_id))
+            kind = 'stars_buy' if reward_type == 'msg' else 'lcase_stars_prize'
+            cur.execute('INSERT INTO transactions (from_id, to_id, amount, kind, created_at) VALUES (%s, %s, %s, %s, %s)', (user_id, user_id, amount, kind, datetime.now().isoformat()))
+            if reward_type == 'msg':
+                result['payment_code'] = '#paymsg' + str(payment_id)
+                cur.execute('UPDATE payments SET payment_code = %s WHERE id = %s', (result['payment_code'], payment_id))
+        elif reward_type in ('vip', 'lcase_vip'):
+            days = int(reward_value)
+            if days <= 0 or days > 365: raise ValueError('invalid_vip_days')
+            cur.execute('SELECT vip_until FROM users WHERE user_id = %s', (user_id,))
+            row = cur.fetchone()
+            if not row: raise RuntimeError('user_not_found')
+            now = datetime.now()
+            try:
+                base = datetime.fromisoformat(row[0]) if row[0] else now
+                if base < now: base = now
+            except (TypeError, ValueError):
+                base = now
+            new_until = (base + timedelta(days=days)).isoformat()
+            cur.execute('UPDATE users SET vip_until = %s WHERE user_id = %s', (new_until, user_id))
+            result['vip_until'] = new_until
+            kind = 'stars_buy_vip' if reward_type == 'vip' else 'lcase_stars_vip_prize'
+            cur.execute('INSERT INTO transactions (from_id, to_id, amount, kind, created_at) VALUES (%s, %s, 0, %s, %s)', (user_id, user_id, kind, datetime.now().isoformat()))
+        conn.commit()
+        return result
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {'ok': False, 'duplicate': True, 'error': 'duplicate_charge'}
+    except Exception as e:
+        conn.rollback()
+        print('[DB] process_star_payment error:', e)
+        return {'ok': False, 'duplicate': False, 'error': str(e)}
+    finally:
+        release_conn(conn)
 
 def has_charge_id(charge_id: str) -> bool:
     """Проверяет, не был ли уже обработан этот платёж."""
