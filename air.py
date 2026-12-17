@@ -75,7 +75,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     DB_PATH, backup_database, get_conn, release_conn,
     init_db, ensure_user, get_user, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
-    get_last_daily, claim_daily,
+    get_last_daily, claim_daily, claim_daily_if_available,
     get_daily_streak, set_daily_streak,
     get_top, get_top_bank, get_user_rank, get_history,
     calc_level, get_user_level,
@@ -7781,8 +7781,16 @@ async def cmd_daily(message: Message):
                 pass
         await asyncio.sleep(0.6)
 
-    # ─── Начисление бонуса ───
-    new_balance = claim_daily(user.id, amount)
+    # ─── Атомарное начисление бонуса ───
+    # Повторно проверяем кулдаун после анимации: колесо и /daily
+    # используют одну DB-защиту, поэтому параллельный запрос не выдаст награду дважды.
+    if not claim_daily_if_available(user.id, amount, cooldown_hours=24):
+        await message.answer(
+            "⏳ <b>Ежедневная награда уже получена.</b> Попробуй снова через 24 часа.",
+            parse_mode="HTML"
+        )
+        return
+    new_balance = get_balance(user.id)
     set_daily_streak(user.id, new_streak)
 
     # ─── Streak для отображения ───
