@@ -4891,7 +4891,8 @@ async def successful_payment_handler(message: Message):
         elif action == 'lcase':
             if value != 25 or payment.total_amount != 25:
                 raise ValueError('wrong legendary case amount')
-            # Если старый счёт был оплачен во время кулдауна, не теряем оплату:            kind, prize_amount, vip_days = _roll_case_item(CASES['lcase'])
+            # Оплаченный ранее счёт не теряем: выдаём покупку, а кулдаун фиксируем атомарно.
+            kind, prize_amount, vip_days = _roll_case_item(CASES['lcase'])
             if kind == 'vip':
                 reward_type, reward_value = 'lcase_vip', int(vip_days)
             else:
