@@ -7270,7 +7270,7 @@ async def cmd_vipinfo(message: Message):
             "🏦 Банк 2% каждые 2 часа | 🎁 Daily: 2 000 msg, 7-й день — 5 000 msg\n"
             "🎭 Безлимитный /nick\n"
             "💰 <b>Цена:</b> 4000 msg / 7 дней\n"
-            "└─ Купить: /buyvip [дни]",
+            "└─ Купить: /buyvip [недели]",
             parse_mode="HTML"
         )
 
