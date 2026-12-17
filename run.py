@@ -14,6 +14,7 @@ async def main():
 
     # Импорт air регистрирует игровые обработчики.
     # Импорт api добавляет обработчики Stars на ТОТ ЖЕ Dispatcher.
+    import air
     from air import bot, dp
     from api import app
 
@@ -26,6 +27,9 @@ async def main():
     )
     await site.start()
     print("[START] Mini App API запущен.")
+    asyncio.create_task(air._duel_watchdog())
+    asyncio.create_task(air._db_backup_loop())
+    print("[START] Watchdog дуэлей и авто-бэкап запущены.")
     print("[START] Запускаю единственный Telegram polling.")
 
     try:
