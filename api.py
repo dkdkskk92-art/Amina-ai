@@ -1,4 +1,4 @@
-# api.py — автономный API-сервер мини-приложения (второй бот)
+# api.py — HTTP API мини-приложения; Telegram polling общий с air.py
 import os
 import json
 import hashlib
@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 import time
 from contextlib import contextmanager
 
-from aiogram import Bot, Dispatcher, F
+from aiogram import F
 from aiogram.filters import Command
 from aiogram.types import (
     Message, LabeledPrice, PreCheckoutQuery,
@@ -44,14 +44,11 @@ def pg():
         release_conn(conn)
 
 # =====================================
-#  ЕДИНЫЙ ОСНОВНОЙ БОТ
+#  ОБЩИЙ БОТ И DISPATCHER ИЗ air.py
 # =====================================
-
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-if not BOT_TOKEN:
-    raise RuntimeError("Не задан BOT_TOKEN — добавь токен основного Telegram-бота в переменные окружения.")
-bot = Bot(token=BOT_TOKEN)
-dp = Dispatcher()
+# Игровые команды и обработчики Mini App/Stars регистрируются
+# на одном Dispatcher и используют один экземпляр Bot.
+from air import bot, dp
 
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1793434826-8925-ayzen.bothost.tech").strip().rstrip("/")
 
@@ -818,17 +815,9 @@ async def index_handler(request):
     if not os.path.exists(file_path): return web.Response(text=f"Файл не найден по пути: {file_path}", status=404)
     return web.FileResponse(file_path)
 
-async def start_bot():
-    print("[API] Запуск бота (polling)...")
-    try:
-        await bot.delete_webhook(drop_pending_updates=True)
-        await dp.start_polling(bot)
-    except Exception as e:
-        print(f"[API] ❌ ОШИБКА БОТА: {e}")
-
 async def on_startup(app):
-    print("[API] SQLite-база уже подготовлена общим запускателем.")
-    asyncio.create_task(start_bot())
+    # Telegram polling запускается только в run.py через общий Dispatcher.
+    print("[API] Mini App API запущен; Telegram polling обслуживается единым процессом.")
 
 app = web.Application()
 app.on_startup.append(on_startup)
