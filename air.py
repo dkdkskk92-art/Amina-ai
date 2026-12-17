@@ -13182,7 +13182,7 @@ async def _db_backup_loop():
                         chat_id=BACKUP_OWNER_ID,
                         document=FSInputFile(backup_filename),
                         caption=(
-                            "📦 <b>Резервная копия базы данных</b>\\n"
+                            "📦 <b>Резервная копия базы данных</b>\n"
                             f"└─ Время: {datetime.now().strftime('%d.%m.%Y %H:%M')}"
                         ),
                         parse_mode="HTML",
