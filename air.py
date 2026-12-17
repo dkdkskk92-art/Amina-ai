@@ -3527,8 +3527,6 @@ def build_bank_text_and_kb(user_id):
     interval_seconds = interval_hours * 3600
     elapsed_seconds = max(0, int((now_kr - last_interest).total_seconds()))
     remaining_seconds = interval_seconds - (elapsed_seconds % interval_seconds)
-    if remaining_seconds == interval_seconds:
-        remaining_seconds = 0
     hours_left, remainder = divmod(remaining_seconds, 3600)
     minutes_left = (remainder + 59) // 60
 
