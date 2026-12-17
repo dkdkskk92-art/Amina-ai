@@ -48,7 +48,7 @@ def pg():
 # =====================================
 # Игровые команды и обработчики Mini App/Stars регистрируются
 # на одном Dispatcher и используют один экземпляр Bot.
-from air import bot, dp
+from air import bot, dp, TOKEN as BOT_TOKEN
 
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1797485751-7971-ayzen.bothost.tech").strip().rstrip("/")
 
