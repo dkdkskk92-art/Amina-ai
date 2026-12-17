@@ -4067,7 +4067,7 @@ def treasury_ensure():
         cur.execute(
             "INSERT INTO users (user_id, username, full_name, msg_count, last_activity) "
             "VALUES (%s, %s, %s, 0, %s)",
-            (BOT_TREASURY_ID, "Aminka_Ai_bot", "Казна бота", datetime.now().isoformat())
+            (BOT_TREASURY_ID, "AminaGame", "Казна бота", datetime.now().isoformat())
         )
         conn.commit()
         print(f"[DB] Создана казна бота: {BOT_TREASURY_ID}")
