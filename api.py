@@ -866,7 +866,21 @@ async def on_startup(app):
     # Telegram polling запускается только в run.py через общий Dispatcher.
     print("[API] Mini App API запущен; Telegram polling обслуживается единым процессом.")
 
-app = web.Application()
+_api_user_locks: dict[int, asyncio.Lock] = {}
+
+@web.middleware
+async def serialize_user_requests(request, handler):
+    """Сериализует Mini App API-запросы одного пользователя для защиты баланса и кулдаунов."""
+    init_data = request.headers.get("X-Telegram-Init-Data")
+    user_data = validate_init_data(init_data) if init_data else None
+    if not user_data:
+        return await handler(request)
+    user_id = user_data["id"]
+    lock = _api_user_locks.setdefault(user_id, asyncio.Lock())
+    async with lock:
+        return await handler(request)
+
+app = web.Application(middlewares=[serialize_user_requests])
 app.on_startup.append(on_startup)
 
 app.router.add_get('/', index_handler)
