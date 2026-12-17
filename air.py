@@ -4891,22 +4891,7 @@ async def successful_payment_handler(message: Message):
         elif action == 'lcase':
             if value != 25 or payment.total_amount != 25:
                 raise ValueError('wrong legendary case amount')
-            ready, cooldown_text = _get_case_cooldown_info(user.id, 'lcase')
-            if not ready:
-                try:
-                    await bot.refund_star_payment(user_id=user.id, telegram_payment_charge_id=charge_id)
-                    refund_result = process_star_payment(user.id, payment.total_amount, charge_id, payment.provider_payment_charge_id or '', 'refund', 0)
-                    if refund_result.get('duplicate'):
-                        await message.answer('⚠️ Этот платёж уже обработан.')
-                        return
-                    if not refund_result.get('ok'):
-                        await message.answer('⚠️ Возврат выполнен, но запись платежа не завершилась. Напишите в поддержку: /paysupport')
-                        return
-                    await message.answer('↩️ <b>Возврат 25 ⭐ выполнен</b>\nЛегендарный кейс уже был открыт недавно.\nПовторное открытие через: ' + cooldown_text, parse_mode='HTML')
-                    return
-                except Exception as refund_error:
-                    print(f'[LCASE] Refund failed; issuing paid case: {refund_error}')
-            kind, prize_amount, vip_days = _roll_case_item(CASES['lcase'])
+            # Если старый счёт был оплачен во время кулдауна, не теряем оплату:            kind, prize_amount, vip_days = _roll_case_item(CASES['lcase'])
             if kind == 'vip':
                 reward_type, reward_value = 'lcase_vip', int(vip_days)
             else:
@@ -4943,7 +4928,6 @@ async def successful_payment_handler(message: Message):
         await log_to_channel(f'👑 <b>Легендарный кейс</b>\n└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>25 ⭐</b>\n└─ Приз: <b>VIP на {reward_value} дней</b>')
     else:
         await message.answer(f'🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n└─ 🎁 Твой приз: <b>💰 +{reward_value:,} msg</b>\n\nСпасибо за покупку!', parse_mode='HTML')
-        set_case_cooldown(user.id, 'lcase')
         await log_to_channel(f'👑 <b>Легендарный кейс</b>\n└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>25 ⭐</b>\n└─ Приз: <b>+{reward_value:,} msg</b>')
 @dp.message(Command("paysupport"))
 async def cmd_paysupport(message: Message):
