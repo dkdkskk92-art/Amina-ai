@@ -53,6 +53,7 @@ if not WEBAPP_BOT_TOKEN:
     raise RuntimeError("Не задан BOT_TOKEN — нужен токен бота, который открывает мини-приложение.")
 if not API_BOT_TOKEN:
     raise RuntimeError("Не задан API_BOT_TOKEN — нужен токен отдельного бота для платежей мини-приложения.")
+webapp_bot = Bot(token=WEBAPP_BOT_TOKEN)
 bot = Bot(token=API_BOT_TOKEN)
 dp = Dispatcher()
 
@@ -279,11 +280,11 @@ async def get_avatar_url(user_id):
         if now - timestamp < 3600:
             return url
     try:
-        photos = await bot.get_user_profile_photos(user_id, limit=1)
+        photos = await webapp_bot.get_user_profile_photos(user_id, limit=1)
         if photos.total_count > 0:
             file_id = photos.photos[0][-1].file_id
-            file_info = await bot.get_file(file_id)
-            url = f"https://api.telegram.org/file/bot{API_BOT_TOKEN}/{file_info.file_path}"
+            file_info = await webapp_bot.get_file(file_id)
+            url = f"https://api.telegram.org/file/bot{WEBAPP_BOT_TOKEN}/{file_info.file_path}"
             _avatar_cache[user_id] = (url, now)
             return url
     except Exception as e:
