@@ -89,7 +89,8 @@ CASES = {
     },
     "lcase": {
         "name": "👑 Легендарный кейс",
-        "price": 24500,
+        "price": 0,
+        "stars_price": 25,
         "cooldown_normal": 60 * 60,
         "cooldown_vip": 30 * 60,
         "frame_delay": 0.6,
@@ -244,7 +245,12 @@ def get_package_by_stars(stars: int):
 
 # Для эндпоинтов магазина (совместимость со старым именем)
 LOCAL_CASES = {
-    k: {"name": v["name"], "price": v["price"]} for k, v in CASES.items()
+    k: {
+        "name": v["name"],
+        "price": v["price"],
+        **({"stars_price": v["stars_price"]} if v.get("stars_price") else {}),
+    }
+    for k, v in CASES.items()
 }
 
 def validate_init_data(init_data: str) -> dict:
@@ -328,11 +334,14 @@ async def handle_get_shop_items(request):
         for key, data in LOCAL_CASES.items():
             if key == "weddingcase" or key == "petcase" or key == "petrarecase":
                 continue
-            cases_list.append({
+            case_item = {
                 "id": key,
                 "name": data["name"],
                 "price": data["price"],
-            })
+            }
+            if data.get("stars_price"):
+                case_item["stars_price"] = data["stars_price"]
+            cases_list.append(case_item)
 
         return web.json_response({"vip": vip_packages, "cases": cases_list})
     except Exception as e:
@@ -506,6 +515,36 @@ async def handle_open_case(request):
     price = case_data["price"]
     is_wedding_case = case_data.get("is_wedding_case", False)
     is_vip = is_vip_active(user_id)
+
+    if case_key == "lcase":
+        last_open = get_case_cooldown(user_id, case_key)
+        if last_open:
+            try:
+                last_dt = datetime.fromisoformat(last_open)
+                cd_sec = case_data["cooldown_vip"] if is_vip else case_data["cooldown_normal"]
+                remaining = timedelta(seconds=cd_sec) - (datetime.now() - last_dt)
+                if remaining.total_seconds() > 0:
+                    minutes = int(remaining.total_seconds() // 60)
+                    return web.json_response({"error": f"⏳ Легендарный кейс будет доступен через {minutes} мин."}, status=400)
+            except ValueError:
+                pass
+        try:
+            invoice_link = await bot.create_invoice_link(
+                title="👑 Легендарный кейс",
+                description="Открытие легендарного кейса за 25 Telegram Stars",
+                payload=f"lcase_{user_id}_25",
+                provider_token="",
+                currency="XTR",
+                prices=[LabeledPrice(label="Легендарный кейс", amount=25)],
+            )
+            return web.json_response({
+                "success": True,
+                "payment_required": True,
+                "invoice_link": invoice_link,
+            })
+        except Exception as e:
+            print(f"[API] Не удалось создать счёт легендарного кейса: {e}")
+            return web.json_response({"error": "Не удалось создать счёт Stars"}, status=500)
     if case_data.get("vip_only") and not is_vip: return web.json_response({"error": "👑 Только для VIP!"}, status=403)
     if case_data.get("is_pet_case"): return web.json_response({"error": "Кейсы питомцев доступны только в боте"}, status=400)
     if is_wedding_case:
