@@ -543,6 +543,9 @@ def process_star_payment(user_id: int, stars: int, telegram_charge_id: str, prov
             result['vip_until'] = new_until
             kind = 'stars_buy_vip' if reward_type == 'vip' else 'lcase_stars_vip_prize'
             cur.execute('INSERT INTO transactions (from_id, to_id, amount, kind, created_at) VALUES (%s, %s, 0, %s, %s)', (user_id, user_id, kind, datetime.now().isoformat()))
+        if reward_type in ('lcase_msg', 'lcase_vip'):
+            now_text = datetime.now().isoformat()
+            cur.execute('INSERT INTO case_cooldowns (user_id, case_type, last_open) VALUES (%s, %s, %s) ON CONFLICT (user_id, case_type) DO UPDATE SET last_open = EXCLUDED.last_open', (user_id, 'lcase', now_text))
         conn.commit()
         return result
     except sqlite3.IntegrityError:
