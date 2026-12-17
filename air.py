@@ -5561,6 +5561,43 @@ async def cb_prof_page(callback: CallbackQuery):
     await callback.answer()
 
 
+
+@dp.callback_query(lambda c: c.data == "prof_daily")
+async def cb_prof_daily(callback: CallbackQuery):
+    """Забирает ежедневный бонус прямо из кнопки в собственном профиле."""
+    user = callback.from_user
+    if not user or not callback.message:
+        await callback.answer("Не удалось определить пользователя", show_alert=True)
+        return
+
+    # Подтверждаем нажатие до анимации выдачи бонуса.
+    await callback.answer()
+
+    class CallbackDailyMessage:
+        def __init__(self):
+            self.from_user = user
+            self.chat = callback.message.chat
+            self.message_id = callback.message.message_id
+            self.text = "/daily"
+
+        async def answer(self, text, **kwargs):
+            return await bot.send_message(
+                chat_id=self.chat.id,
+                text=text,
+                **kwargs
+            )
+
+    try:
+        # Используем ту же логику, что и у /daily: cooldown, streak,
+        # VIP-суммы, защита от повторного получения и выдача награды.
+        await cmd_daily(CallbackDailyMessage())
+    except Exception as e:
+        print(f"[PROFILE] Ошибка получения daily через кнопку: {e}")
+        await bot.send_message(
+            callback.message.chat.id,
+            "❌ Не удалось забрать ежедневный бонус. Попробуй команду /daily."
+        )
+
 @dp.callback_query(lambda c: c.data == "prof_noop")
 async def cb_prof_noop(callback: CallbackQuery):
     await callback.answer()
