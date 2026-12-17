@@ -1321,36 +1321,32 @@ def _calc_interest(user_id: int) -> int:
         (user_id,)
     )
     row = cur.fetchone()
+    release_conn(conn)
+
     if not row:
-        release_conn(conn)
         return 0
 
     balance, last_at = row
     if not last_at:
-        release_conn(conn)
         return 0
 
     try:
         last_dt = datetime.fromisoformat(last_at)
     except ValueError:
-        release_conn(conn)
         return 0
 
     now = _now_krasnoyarsk()
-    hours, last_full = _hours_since_last_00(last_dt, now)
+    vip = is_vip_active(user_id)
+    interval_hours = 2 if vip else 4
+    interval = timedelta(hours=interval_hours)
 
-    if hours <= 0:
-        release_conn(conn)
+    # Начисляем только за полностью прошедшие интервалы.
+    elapsed_seconds = (now - last_dt).total_seconds()
+    intervals = int(elapsed_seconds // interval.total_seconds())
+    if intervals <= 0:
         return 0
 
-    # Проверяем активность (писал ли юзер за последний час)
-    release_conn(conn)
-    user_data = get_user(user_id)
-    if not user_data:
-        return 0
-        
-    # user_data[?] - last_activity, но точный индекс зависит от твоей структуры
-    # В твоем коде last_activity обновляется в ensure_user, берем оттуда
+    # Проценты начисляются, если игрок проявлял активность за последний час.
     conn = get_conn()
     cur = conn.cursor()
     cur.execute("SELECT last_activity FROM users WHERE user_id = %s", (user_id,))
@@ -1362,26 +1358,20 @@ def _calc_interest(user_id: int) -> int:
 
     try:
         last_activity_dt = datetime.fromisoformat(act_row[0])
-        # Если юзер не писал в течение последнего часа, проценты не капают
         if (now - last_activity_dt).total_seconds() > 3600:
             return 0
     except ValueError:
         return 0
 
-    # Считаем ставку и потолок
-    vip = is_vip_active(user_id)
-    rate = 0.01 if vip else 0.005
+    # Ставка за одно начисление: VIP — 2% раз в 2 часа,
+    # обычный игрок — 1% раз в 4 часа.
+    rate = 0.02 if vip else 0.01
     cap = 1_000_000 if vip else 500_000
+    effective_balance = min(balance, cap) if balance > 0 else 0
+    earned = int(effective_balance * rate * intervals) if effective_balance > 0 else 0
 
-    # Если баланс больше потолка, проценты капают только на потолок
-    if balance > cap:
-        effective_balance = cap
-    else:
-        effective_balance = balance
-
-    earned = int(effective_balance * rate * hours) if effective_balance > 0 else 0
-
-    # Обновляем last_interest_at ВСЕГДА
+    # Сохраняем остаток времени до следующего полного интервала.
+    next_interest_at = last_dt + interval * intervals
     conn = get_conn()
     cur = conn.cursor()
     cur.execute(
@@ -1389,12 +1379,11 @@ def _calc_interest(user_id: int) -> int:
         "last_interest_at = %s, "
         "total_earned = total_earned + %s "
         "WHERE user_id = %s",
-        (earned, last_full.isoformat(), earned, user_id)
+        (earned, next_interest_at.isoformat(), earned, user_id)
     )
     conn.commit()
     release_conn(conn)
     return earned
-
 
 def bank_get(user_id: int) -> dict:
     bank_ensure(user_id)
