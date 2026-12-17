@@ -520,9 +520,9 @@
                 </div>
             `;
             const cases = [
-                {id: "case", name: "🎁 Обычный", price: 1000}, {id: "rarecase", name: "💎 Редкий", price: 5000},
-                {id: "lcase", name: "👑 Легендарный", price: 25, stars: true}, {id: "petcase", name: "🐾 Питомец", price: 2500},
-                {id: "petrarecase", name: "🐾 Редкий питомец", price: 5000}, {id: "weddingcase", name: "💍 Свадебный", price: 0},
+                {id: "case", name: "🎁 Обычный", price: 950}, {id: "rarecase", name: "💎 Редкий", price: 4500},
+                {id: "lcase", name: "👑 Легендарный", price: 25, stars: true}, {id: "petcase", name: "🐾 Питомец", price: 4000},
+                {id: "petrarecase", name: "🐾 Редкий питомец", price: 7000}, {id: "weddingcase", name: "💍 Свадебный", price: 0},
             ];
             let casesHtml = '<div class="card">';
             cases.forEach(c => { const priceLabel = c.stars ? c.price + ' ⭐ Telegram Stars' : (c.price > 0 ? c.price.toLocaleString() + ' msg' : 'Бесплатно'); const buttonLabel = c.stars ? 'Купить' : 'Открыть'; casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4><p>${priceLabel}</p></div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">${buttonLabel}</button></div>`; });
