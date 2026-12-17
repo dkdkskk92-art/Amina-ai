@@ -842,7 +842,7 @@ async def cmd_paysupport(message: Message):
     await message.answer(
         "💬 <b>Поддержка по платежам</b>\n\n"
         "Если платёж прошёл, но msg не начислились — напишите:\n"
-        "└─ t.me/Kaoruko_off\n\n"
+        "└─ t.me/AntonVodka\n\n"
         "При обращении укажите:\n"
         "└─ ID платежа (из чека Telegram)\n"
         "└─ Дату и сумму",
