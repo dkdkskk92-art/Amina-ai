@@ -2332,7 +2332,8 @@ CASES = {
     },
     "lcase": {
         "name": "👑 Легендарный кейс",
-        "price": 24500,
+        "price": 0,
+        "stars_price": 25,
         "cooldown_normal": 60 * 60,
         "cooldown_vip": 30 * 60,
         "frame_delay": 0.6,
@@ -2512,6 +2513,26 @@ async def _handle_case_open(message: Message, case_key: str):
     log_cmd(f"🎁 /{case_key}", message)
     user = message.from_user
     ensure_user(user)
+
+    if case_key == "lcase":
+        ready, cooldown_text = _get_case_cooldown_info(user.id, case_key)
+        if not ready:
+            await message.answer(f"⏳ Легендарный кейс будет доступен через: {cooldown_text.replace('⏱️ ', '')}")
+            return
+        try:
+            await bot.send_invoice(
+                chat_id=message.chat.id,
+                title="👑 Легендарный кейс",
+                description="Открытие легендарного кейса за 25 Telegram Stars",
+                payload=f"lcase_{user.id}_25",
+                provider_token="",
+                currency="XTR",
+                prices=[LabeledPrice(label="Легендарный кейс", amount=25)],
+            )
+        except Exception as e:
+            print(f"[LCASE] Не удалось создать счёт: {e}")
+            await message.answer("❌ Не удалось создать счёт Telegram Stars. Попробуй позже.")
+        return
 
     lock = get_user_lock(user.id)
     async with lock:
@@ -2748,12 +2769,15 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
         )
         tiers_block = "\n".join(tiers_lines)
 
+        is_stars_case = bool(case_data.get("stars_price"))
+        price_text = f"{case_data['stars_price']} ⭐ Telegram Stars" if is_stars_case else f"{case_data['price']:,} msg"
+        button_text = f"{emoji} Открыть за {case_data['stars_price']} ⭐" if is_stars_case else f"{emoji} Крутить ({case_data['price']:,})"
         text = (
             f"{emoji} <b>{name}</b>\n"
             f"\n"
             f"💰 Баланс: <b>{balance:,}</b> msg\n"
             f"\n"
-            f"└─ Цена: <b>{case_data['price']:,}</b> msg\n"
+            f"└─ Цена: <b>{price_text}</b>\n"
             f"└─ Кулдаун: <b>{case_data['cooldown_normal'] // 60} мин</b>\n"
             f"\n"
             f"📊 <b>Категории выигрыша:</b>\n"
@@ -2763,7 +2787,7 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
         )
 
         kb_rows = [[InlineKeyboardButton(
-            text=f"{emoji} Крутить ({case_data['price']:,})",
+            text=button_text,
             callback_data=f"case_buy_{user_id}_{case_key}"
         )]]
 
@@ -3007,6 +3031,24 @@ async def cb_case_buy(callback: CallbackQuery):
                 show_alert=True
             )
             return
+
+    # Легендарный кейс оплачивается только Telegram Stars.
+    if case_key == "lcase":
+        try:
+            await bot.send_invoice(
+                chat_id=callback.message.chat.id,
+                title="👑 Легендарный кейс",
+                description="Открытие легендарного кейса за 25 Telegram Stars",
+                payload=f"lcase_{owner_id}_25",
+                provider_token="",
+                currency="XTR",
+                prices=[LabeledPrice(label="Легендарный кейс", amount=25)],
+            )
+            await callback.answer("Счёт на 25 ⭐ отправлен")
+        except Exception as e:
+            print(f"[LCASE] Не удалось создать счёт: {e}")
+            await callback.answer("❌ Не удалось создать счёт Stars", show_alert=True)
+        return
 
     # ─── Баланс ───
     balance = get_balance(owner_id)
@@ -4165,73 +4207,86 @@ HELP_CATEGORIES = {
         "emoji": "💰",
         "button": "💰 Экономика",
         "text": (
-            "💵 <code>/balance</code> — твой баланс\n"
-            "🎁 <code>/daily</code> — бонус раз в день (500 msg)\n"
-            "🏦 <code>/bank</code> — банк с 1%/час\n"
-            "📥 <code>/bankput</code> — положить в банк\n"
-            "📤 <code>/banktake</code> — снять из банка\n"
-            "🏆 <code>/top</code> — топ-10 богачей\n"
-            "📜 <code>/history</code> — последние транзакции\n"
-            "💸 <code>/gift</code> — подарить msg другу"
+            "💵 <code>/balance</code> — посмотреть кошелёк и баланс.\n"
+            "💬 <b>Заработок:</b> пиши сообщения в чате — за подходящие сообщения начисляется msg с защитой от частых начислений.\n"
+            "🎁 <code>/daily</code> — забрать ежедневный бонус раз в 24 часа: 500 msg обычному игроку или 2 000 VIP. Каждый 7-й день серии — 2 500/5 000 msg. Если пропустить больше 27 часов, серия сбросится.\n"
+            "🏦 <code>/bank</code> — посмотреть накопления и начисления процентов. Обычным: 1% каждые 4 часа, VIP: 2% каждые 2 часа. Для начисления нужна активность за последний час.\n"
+            "📥 <code>/bankput [сумма]</code> — положить msg в банк. Без суммы откроется меню.\n"
+            "📤 <code>/banktake [сумма]</code> — снять msg из банка. Без суммы откроется меню.\n"
+            "🏆 <code>/top</code> — рейтинг игроков.\n"
+            "📜 <code>/history</code> — история операций.\n"
+            "🎁 <code>/gift @username [сумма]</code> — перевести msg. Можно также ответить на сообщение командой <code>/gift [сумма]</code> или указать свой ID игрока вместо username.\n\n"
+            "💡 <b>Важно:</b> если ты в браке, кошелёк пары общий. Банковские счета при этом остаются отдельными."
         ),
     },
     "games": {
-        "title": "🎮 ИГРЫ",
+        "title": "🎮 ИГРЫ И КЕЙСЫ",
         "emoji": "🎮",
         "button": "🎮 Игры",
         "text": (
-            "🎁 <code>/case</code> — обычный кейс (1000 msg)\n"
-            "💎 <code>/rarecase</code> — редкий кейс (5000 msg)\n"
-            "👑 <code>/lcase</code> — легендарный (25 000 msg)\n"
-            "🧭 <code>/cases</code> — магазин кейсов\n"
-            "🎰 <code>/casino [ставка]</code> — казино (x1.5–x25)\n"
-            "⚔️ <code>/duel @user [ставка]</code> — дуэль"
+            "🎁 <code>/case</code> — обычный кейс за 950 msg. Призы: 700–1 600 msg или VIP на 3 дня. Кулдаун: 10 мин, VIP — 5 мин.\n"
+            "💎 <code>/rarecase</code> — редкий кейс за 4 500 msg. Призы: 4 300–8 000 msg или VIP на 7 дней. Кулдаун: 30 мин, VIP — 15 мин.\n"
+            "👑 <code>/lcase</code> — легендарный кейс только за <b>25 ⭐ Telegram Stars</b>. За msg открыть нельзя. Призы: 24 000–31 000 msg или VIP на 30 дней. Кулдаун: 60 мин, VIP — 30 мин.\n"
+            "🧭 <code>/cases</code> — каталог кейсов. Выбери кейс кнопкой, чтобы посмотреть награды и открыть его.\n"
+            "🎰 <code>/casino [ставка]</code> — сыграть в слоты. Минимальная ставка 1 000 msg. Два одинаковых символа дают ×1,5; три одинаковых — от ×4 до ×25.\n"
+            "⚔️ <code>/duel @username [ставка]</code> — вызвать игрока на дуэль. Можно вместо username ответить на его сообщение и написать <code>/duel [ставка]</code>. Второй игрок должен принять вызов.\n"
+            "🎱 <code>/ball [вопрос]</code> — получить случайный ответ магического шара.\n\n"
+            "🐾 <b>Питомцы:</b> открой <code>/pet</code>, чтобы посмотреть питомцев и действия. Обычный кейс питомца стоит 2 500 msg, редкий — 5 000 msg и доступен VIP. Можно кормить, гладить, мыть и играть с питомцем."
         ),
     },
     "social": {
-        "title": "👥 СОЦИАЛЬНОЕ",
+        "title": "👥 ОБЩЕНИЕ И ОТНОШЕНИЯ",
         "emoji": "👥",
         "button": "👥 Социальное",
         "text": (
-            "🥷 <code>/rob @user</code> — ограбить (1ч кулдаун)\n"
-            "💌 <code>/anon @user [текст]</code> — анонимка (600 msg)\n"
-            "💍 <code>/marry @user</code> — предложить брак\n"
-            "💔 <code>/divorce</code> — развод\n"
-            "⭐ <code>/rep @user</code> — репутация (+1/-1)"
+            "🥷 <code>/rob @username</code> — попытаться ограбить игрока. Можно также ответить на его сообщение командой <code>/rob</code> или указать ID. Кулдаун: 1 час, VIP — 30 минут.\n"
+            "💌 <code>/anon @username текст</code> — отправить анонимное сообщение за 600 msg. Можно ответить на сообщение командой <code>/anon текст</code>.\n"
+            "💍 <code>/marry @username</code> — сделать предложение. Нужен 25-й уровень и 5 000 msg; второй игрок должен согласиться.\n"
+            "💔 <code>/divorce</code> — расторгнуть брак. Общий баланс делится между супругами, удерживается штраф 10%, затем действует 7-дневный кулдаун на новый брак.\n"
+            "💕 <code>/couple</code> — открыть страницу пары и её возможности.\n"
+            "⭐ <code>/rep @username</code> — открыть действие репутации. Можно также ответить на сообщение или указать ID. Изменение репутации доступно раз в 2 часа.\n\n"
+            "💡 Для команд с игроком используй <code>@username</code>, его игровой ID или ответ на его сообщение — если команда поддерживает такой способ."
         ),
     },
     "profile": {
-        "title": "👤 ПРОФИЛЬ",
+        "title": "👤 ПРОФИЛЬ И ДОСТИЖЕНИЯ",
         "emoji": "👤",
         "button": "👤 Профиль",
         "text": (
-            "👤 <code>/profile</code> — 3 страницы профиля\n"
-            "🎭 <code>/nick [имя]</code> — сменить ник\n"
-            "🏷️ <code>/title [до 4 симв.]</code> — титул\n"
-            "🏅 <code>/achievements</code> — достижения"
+            "👤 <code>/profile</code> — открыть профиль. В нём несколько страниц с балансом, банком, уровнем, VIP, репутацией и другой статистикой.\n"
+            "🎭 <code>/nick [имя]</code> — установить игровой ник. Без текста откроется экран управления ником.\n"
+            "🏷️ <code>/title [текст]</code> — установить титул. Повторный вызов без текста может убрать текущий титул.\n"
+            "🏅 <code>/achievements</code> — посмотреть полученные и ещё не открытые достижения.\n"
+            "📜 <code>/history</code> — посмотреть историю своих операций.\n\n"
+            "💡 Собственный игровой ID можно посмотреть в профиле. Его удобно использовать, если у игрока нет username."
         ),
     },
     "vip": {
-        "title": "👑 VIP",
+        "title": "👑 VIP И ПОКУПКИ",
         "emoji": "👑",
         "button": "👑 VIP",
         "text": (
-            "👑 <code>/buyvip [недели]</code> — купить VIP\n"
-            "💡 <code>/vipinfo</code> — что даёт VIP\n"
-            "⭐ <code>/buymsg</code> — купить msg за звёзды"
+            "👑 <code>/buyvip [недели]</code> — купить VIP за msg. Одна неделя стоит 4 000 msg. Пример: <code>/buyvip 2</code>.\n"
+            "💡 <code>/vipinfo</code> — посмотреть возможности и срок действия VIP.\n"
+            "⭐ <code>/buymsg</code> — открыть меню покупки msg за Telegram Stars. Выбери пакет и подтверди оплату в Telegram.\n"
+            "👑 <b>Легендарный кейс:</b> <code>/lcase</code> или кнопка в <code>/cases</code> — отдельная покупка за 25 ⭐. Оплата проходит через официальный счёт Telegram Stars.\n\n"
+            "После оплаты дождись сообщения бота об успешной покупке. Не отправляй оплату повторно, если счёт уже оплачен."
         ),
     },
     "info": {
-        "title": "🔗 ИНФО И РЕФЕРАЛКА",
+        "title": "🔗 ИНФОРМАЦИЯ",
         "emoji": "🔗",
         "button": "🔗 Инфо",
         "text": (
-            "🚀 <code>/start</code> — начало\n"
-            "🔗 <code>/ref</code> — реферальная программа\n"
-            "🎟️ <code>/promo КОД</code> — активировать промокод\n"
-            "📢 <code>/channel</code> — канал с новостями\n"
-            "📌 <code>/version</code> — версия бота\n"
-            "📖 <code>/help</code> — эта справка"
+            "🚀 <code>/start</code> — начать работу с ботом и открыть главное меню/Mini App.\n"
+            "🔗 <code>/ref</code> — получить персональную ссылку и посмотреть приглашённых. Приглашённый получает награду после выполнения условия по сообщениям.\n"
+            "🎟️ <code>/promo КОД</code> — активировать промокод.\n"
+            "📢 <code>/channel</code> — открыть канал новостей.\n"
+            "📌 <code>/version</code> — посмотреть версию и описание обновлений.\n"
+            "💳 <code>/paysupport</code> — обратиться по вопросам оплаты.\n"
+            "📖 <code>/help</code> — открыть эту справку.\n\n"
+            "<b>Как пользоваться командами:</b> отправь команду в чат с ботом или в группе, где работает бот. Аргументы указываются после команды через пробел. Например: <code>/casino 1000</code>. Если команда просит игрока, обычно можно указать <code>@username</code>, игровой ID или ответить на сообщение этого игрока.\n\n"
+            "📱 <b>Mini App:</b> открой приложение кнопкой в <code>/start</code>. В нём доступны профиль, игры, рейтинг, магазин и настройки темы. Данные берутся из того же игрового аккаунта."
         ),
     },
 }
@@ -4240,9 +4295,13 @@ HELP_CATEGORIES = {
 def _build_help_main(is_admin: bool) -> tuple:
     """Главный экран /help с категориями."""
     text = (
-        "📖 <b>Помощь — Амина</b>\n"
-        "\n"
-        "Выбери раздел:\n"
+        "📖 <b>Помощь — Amina AI</b>\n\n"
+        "Здесь собраны инструкции по командам и игровым возможностям. "
+        "Нажми на нужный раздел ниже. Внутри разделов описано, что делает команда, "
+        "как её вводить, сколько это стоит и какие есть ограничения.\n\n"
+        "💡 <b>Быстрый старт:</b> открой <code>/profile</code>, забери <code>/daily</code>, "
+        "посмотри каталог через <code>/cases</code>.\n\n"
+        "Выбери раздел:"
     )
 
     rows = []
@@ -4837,6 +4896,68 @@ async def successful_payment_handler(message: Message):
         return
 
     ensure_user(user)
+
+    # ═══════════════════════════════════════════
+    #  ВЕТКА: легендарный кейс за Telegram Stars
+    # ═══════════════════════════════════════════
+    if action == "lcase":
+        if value != 25 or payment.total_amount != 25:
+            await message.answer("❌ Сумма оплаты легендарного кейса должна составлять ровно 25 ⭐.")
+            return
+
+        ready, cooldown_text = _get_case_cooldown_info(user.id, "lcase")
+        if not ready:
+            # Если пользователь оплатил второй счёт, пока первый уже был использован,
+            # пытаемся вернуть Stars. Если возврат недоступен — выдаём оплаченный кейс.
+            try:
+                await bot.refund_star_payment(
+                    user_id=user.id,
+                    telegram_payment_charge_id=payment.telegram_payment_charge_id,
+                )
+                log_payment(
+                    user.id, payment.total_amount, 0,
+                    payment.telegram_payment_charge_id,
+                    payment.provider_payment_charge_id or ""
+                )
+                await message.answer(
+                    "↩️ <b>Возврат 25 ⭐ выполнен</b>\n"
+                    "└─ Легендарный кейс уже был открыт недавно.\n"
+                    f"└─ Повторное открытие будет доступно через: {cooldown_text}",
+                    parse_mode="HTML"
+                )
+                return
+            except Exception as refund_error:
+                print(f"[LCASE] Ошибка возврата Stars, выдаём оплаченный кейс: {refund_error}")
+
+        log_payment(
+            user.id, payment.total_amount, 0,
+            payment.telegram_payment_charge_id,
+            payment.provider_payment_charge_id or ""
+        )
+        set_case_cooldown(user.id, "lcase")
+        kind, msg_amount, vip_days = _roll_case_item(CASES["lcase"])
+        if kind == "vip":
+            give_vip_days(user.id, vip_days)
+            prize_text = f"👑 VIP на {vip_days} дней"
+        else:
+            add_balance(user.id, msg_amount)
+            log_transaction(user.id, user.id, msg_amount, "lcase_stars_prize")
+            prize_text = f"💰 +{msg_amount:,} msg"
+
+        await message.answer(
+            "🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n"
+            "└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n"
+            f"└─ 🎁 Твой приз: <b>{prize_text}</b>\n\n"
+            "Спасибо за покупку!",
+            parse_mode="HTML"
+        )
+        await log_to_channel(
+            "👑 <b>Легендарный кейс</b>\n"
+            f"└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n"
+            "└─ Оплачено: <b>25 ⭐</b>\n"
+            f"└─ Приз: <b>{prize_text}</b>"
+        )
+        return
 
     # ═══════════════════════════════════════════
     #  ВЕТКА 1: покупка msg
