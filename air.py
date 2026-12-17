@@ -4905,7 +4905,13 @@ async def successful_payment_handler(message: Message):
         return
 
     ensure_user(user)
-    result = process_star_payment(user.id, payment.total_amount, charge_id, payment.provider_payment_charge_id or '', reward_type, reward_value)
+    result = None
+    for attempt in range(3):
+        result = process_star_payment(user.id, payment.total_amount, charge_id, payment.provider_payment_charge_id or '', reward_type, reward_value)
+        if result.get('ok') or result.get('duplicate'):
+            break
+        if attempt < 2:
+            await asyncio.sleep(0.5 * (attempt + 1))
     if result.get('duplicate'):
         await message.answer('⚠️ Этот платёж уже был обработан. Повторное начисление не выполнено.')
         return
@@ -4930,6 +4936,8 @@ async def successful_payment_handler(message: Message):
     else:
         await message.answer(f'🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n└─ 🎁 Твой приз: <b>💰 +{reward_value:,} msg</b>\n\nСпасибо за покупку!', parse_mode='HTML')
         await log_to_channel(f'👑 <b>Легендарный кейс</b>\n└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>25 ⭐</b>\n└─ Приз: <b>+{reward_value:,} msg</b>')
+
+
 @dp.message(Command("paysupport"))
 async def cmd_paysupport(message: Message):
     log_cmd("💬 /paysupport", message)
