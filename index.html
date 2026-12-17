@@ -521,11 +521,11 @@
             `;
             const cases = [
                 {id: "case", name: "🎁 Обычный", price: 1000}, {id: "rarecase", name: "💎 Редкий", price: 5000},
-                {id: "lcase", name: "👑 Легендарный", price: 25000}, {id: "petcase", name: "🐾 Питомец", price: 2500},
+                {id: "lcase", name: "👑 Легендарный", price: 25, stars: true}, {id: "petcase", name: "🐾 Питомец", price: 2500},
                 {id: "petrarecase", name: "🐾 Редкий питомец", price: 5000}, {id: "weddingcase", name: "💍 Свадебный", price: 0},
             ];
             let casesHtml = '<div class="card">';
-            cases.forEach(c => { casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4><p>${c.price > 0 ? c.price.toLocaleString() + ' msg' : 'Бесплатно'}</p></div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">Открыть</button></div>`; });
+            cases.forEach(c => { const priceLabel = c.stars ? c.price + ' ⭐ Telegram Stars' : (c.price > 0 ? c.price.toLocaleString() + ' msg' : 'Бесплатно'); const buttonLabel = c.stars ? 'Купить' : 'Открыть'; casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4><p>${priceLabel}</p></div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">${buttonLabel}</button></div>`; });
             casesHtml += '</div>';
             document.getElementById('cases-list').innerHTML = casesHtml;
 
@@ -584,7 +584,37 @@
 
         async function openCase(caseId) {
             const modal = document.getElementById('modal'); const title = document.getElementById('modal-title'); const body = document.getElementById('modal-body'); const desc = document.getElementById('modal-desc'); const btn = document.getElementById('modal-btn');
-            modal.style.display = 'flex'; title.innerText = 'Крутим кейс...'; desc.innerText = ''; btn.style.display = 'none';
+            modal.style.display = 'flex';
+            if (caseId === 'lcase') {
+                title.innerText = '👑 Легендарный кейс';
+                body.innerHTML = '⭐';
+                desc.innerText = 'Открытие стоит 25 Telegram Stars. После подтверждения оплаты кейс откроется автоматически.';
+                btn.style.display = 'block';
+                try {
+                    const res = await fetch(`${API_URL}/api/open_case`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData, 'Content-Type': 'application/json' }, body: JSON.stringify({ case_key: caseId }) });
+                    const data = await res.json();
+                    if (!data.success || !data.payment_required || !data.invoice_link) {
+                        tg.showAlert(data.error || 'Не удалось создать счёт');
+                        closeModal();
+                        return;
+                    }
+                    tg.openInvoice(data.invoice_link, (status) => {
+                        if (status === 'paid') {
+                            tg.HapticFeedback.notificationOccurred('success');
+                            tg.showAlert('Оплата получена! Результат кейса придёт сообщением от бота.');
+                            setTimeout(() => loadProfile(), 1500);
+                        } else if (status === 'failed') {
+                            tg.showAlert('Оплата не прошла. Попробуй ещё раз.');
+                        }
+                        closeModal();
+                    });
+                } catch(e) {
+                    tg.showAlert('Ошибка сети');
+                    closeModal();
+                }
+                return;
+            }
+            title.innerText = 'Крутим кейс...'; desc.innerText = ''; btn.style.display = 'none';
             const emojis = ['🎁', '🔥', '👋', '🎀', '👜', '👛', '🤑', '🤩', '🥳', '💎', '💰', '🏆', '⭐', '🎰', '👑'];
             let spin = setInterval(() => { let line = []; for(let i=0; i<9; i++) line.push(emojis[Math.floor(Math.random() * emojis.length)]); body.innerHTML = `<div>${line[0]} ${line[1]} ${line[2]}</div><div>${line[3]} ${line[4]} ${line[5]}</div><div>${line[6]} ${line[7]} ${line[8]}</div>`; }, 100);
             try {
