@@ -4940,7 +4940,6 @@ async def successful_payment_handler(message: Message):
         await log_to_channel(f'💳 <b>Платёж Stars (msg)</b>\n└─ Юзер: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>{payment.total_amount} ⭐</b>\n└─ Начислено: <b>{msg_amount:,} msg</b>\n└─ Код: <code>{result["payment_code"]}</code>')
     elif reward_type == 'lcase_vip':
         await message.answer(f'🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n└─ 🎁 Твой приз: <b>👑 VIP на {reward_value} дней</b>\n\nСпасибо за покупку!', parse_mode='HTML')
-        set_case_cooldown(user.id, 'lcase')
         await log_to_channel(f'👑 <b>Легендарный кейс</b>\n└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>25 ⭐</b>\n└─ Приз: <b>VIP на {reward_value} дней</b>')
     else:
         await message.answer(f'🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n└─ 🎁 Твой приз: <b>💰 +{reward_value:,} msg</b>\n\nСпасибо за покупку!', parse_mode='HTML')
