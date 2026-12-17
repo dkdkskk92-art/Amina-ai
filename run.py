@@ -1,5 +1,8 @@
+"""Единая точка запуска: один Bot/Dispatcher + HTTP API Mini App."""
 import asyncio
-import sys
+import os
+
+from aiohttp import web
 
 from database import init_db, treasury_ensure
 
@@ -8,35 +11,33 @@ async def main():
     print("[START] Подготовка общей SQLite-базы...")
     init_db()
     treasury_ensure()
-    print("[START] База готова. Запускаю Telegram-бота и API мини-приложения.")
 
-    processes = []
+    # Импорт air регистрирует игровые обработчики.
+    # Импорт api добавляет обработчики Stars на ТОТ ЖЕ Dispatcher.
+    from air import bot, dp
+    from api import app
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(
+        runner,
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 8080)),
+    )
+    await site.start()
+    print("[START] Mini App API запущен.")
+    print("[START] Запускаю единственный Telegram polling.")
+
     try:
-        for script in ("air.py", "api.py"):
-            process = await asyncio.create_subprocess_exec(sys.executable, script)
-            processes.append(process)
-
-        waiters = [asyncio.create_task(process.wait()) for process in processes]
-        done, _ = await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
-        exit_code = next(iter(done)).result()
-        if exit_code:
-            print(f"[START] Один из процессов завершился с кодом {exit_code}.")
-        else:
-            print("[START] Один из процессов остановился. Останавливаю второй.")
-        return exit_code
+        await bot.delete_webhook(drop_pending_updates=True)
+        await dp.start_polling(bot)
     finally:
-        for process in processes:
-            if process.returncode is None:
-                process.terminate()
-        if processes:
-            await asyncio.gather(
-                *(process.wait() for process in processes),
-                return_exceptions=True,
-            )
+        await runner.cleanup()
+        await bot.session.close()
 
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(asyncio.run(main()))
+        asyncio.run(main())
     except KeyboardInterrupt:
         print("[START] Остановка по запросу хостинга.")
