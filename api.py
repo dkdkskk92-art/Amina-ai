@@ -44,17 +44,13 @@ def pg():
         release_conn(conn)
 
 # =====================================
-#  СВОЙ БОТ (второй токен)
+#  ЕДИНЫЙ ОСНОВНОЙ БОТ
 # =====================================
 
-WEBAPP_BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-API_BOT_TOKEN = os.getenv("API_BOT_TOKEN", "").strip()
-if not WEBAPP_BOT_TOKEN:
-    raise RuntimeError("Не задан BOT_TOKEN — нужен токен бота, который открывает мини-приложение.")
-if not API_BOT_TOKEN:
-    raise RuntimeError("Не задан API_BOT_TOKEN — нужен токен отдельного бота для платежей мини-приложения.")
-webapp_bot = Bot(token=WEBAPP_BOT_TOKEN)
-bot = Bot(token=API_BOT_TOKEN)
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+if not BOT_TOKEN:
+    raise RuntimeError("Не задан BOT_TOKEN — добавь токен основного Telegram-бота в переменные окружения.")
+bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1793434826-8925-ayzen.bothost.tech").strip().rstrip("/")
@@ -261,7 +257,7 @@ def validate_init_data(init_data: str) -> dict:
         if not hash_str:
             return None
         data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(parsed_data.items()))
-        secret_key = hmac.new(b"WebAppData", WEBAPP_BOT_TOKEN.encode(), hashlib.sha256).digest()
+        secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
         calculated_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
         if calculated_hash == hash_str:
             return json.loads(parsed_data.get('user', '{}'))
@@ -280,11 +276,11 @@ async def get_avatar_url(user_id):
         if now - timestamp < 3600:
             return url
     try:
-        photos = await webapp_bot.get_user_profile_photos(user_id, limit=1)
+        photos = await bot.get_user_profile_photos(user_id, limit=1)
         if photos.total_count > 0:
             file_id = photos.photos[0][-1].file_id
-            file_info = await webapp_bot.get_file(file_id)
-            url = f"https://api.telegram.org/file/bot{WEBAPP_BOT_TOKEN}/{file_info.file_path}"
+            file_info = await bot.get_file(file_id)
+            url = f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_info.file_path}"
             _avatar_cache[user_id] = (url, now)
             return url
     except Exception as e:
