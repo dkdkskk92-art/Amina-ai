@@ -793,6 +793,92 @@ def try_spend_balance(user_id: int, amount: int) -> tuple:
         release_conn(conn)
 
 
+def claim_case_purchase(user_id: int, case_type: str, price: int, cooldown_seconds=None) -> tuple:
+    """Атомарно проверяет кулдаун и баланс, списывает цену и фиксирует открытие."""
+    if price < 0 or (cooldown_seconds is not None and cooldown_seconds < 0):
+        return False, "invalid", 0, 0
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        now = datetime.now()
+
+        if cooldown_seconds is not None:
+            cur.execute(
+                "SELECT last_open FROM case_cooldowns WHERE user_id = %s AND case_type = %s",
+                (user_id, case_type),
+            )
+            row = cur.fetchone()
+            if row and row[0]:
+                try:
+                    remaining = timedelta(seconds=cooldown_seconds) - (now - datetime.fromisoformat(row[0]))
+                    if remaining.total_seconds() > 0:
+                        cur.execute(
+                            "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
+                            (user_id, user_id),
+                        )
+                        marriage = cur.fetchone()
+                        if marriage:
+                            cur.execute("SELECT balance FROM marriages WHERE id = %s", (marriage[0],))
+                        else:
+                            cur.execute("SELECT msg_count FROM users WHERE user_id = %s", (user_id,))
+                        balance_row = cur.fetchone()
+                        balance = balance_row[0] if balance_row else 0
+                        conn.rollback()
+                        return False, "cooldown", balance, int(remaining.total_seconds())
+                except (TypeError, ValueError):
+                    pass
+
+        cur.execute(
+            "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
+            (user_id, user_id),
+        )
+        marriage = cur.fetchone()
+        if marriage:
+            cur.execute(
+                "UPDATE marriages SET balance = balance - %s WHERE id = %s AND balance >= %s",
+                (price, marriage[0], price),
+            )
+            if cur.rowcount != 1:
+                cur.execute("SELECT balance FROM marriages WHERE id = %s", (marriage[0],))
+                row = cur.fetchone()
+                balance = row[0] if row else 0
+                conn.rollback()
+                return False, "balance", balance, 0
+            cur.execute("SELECT balance FROM marriages WHERE id = %s", (marriage[0],))
+        else:
+            cur.execute(
+                "UPDATE users SET msg_count = msg_count - %s "
+                "WHERE user_id = %s AND msg_count >= %s",
+                (price, user_id, price),
+            )
+            if cur.rowcount != 1:
+                cur.execute("SELECT msg_count FROM users WHERE user_id = %s", (user_id,))
+                row = cur.fetchone()
+                balance = row[0] if row else 0
+                conn.rollback()
+                return False, "balance", balance, 0
+            cur.execute("SELECT msg_count FROM users WHERE user_id = %s", (user_id,))
+        row = cur.fetchone()
+        new_balance = row[0] if row else 0
+
+        if cooldown_seconds is not None:
+            cur.execute(
+                "INSERT INTO case_cooldowns (user_id, case_type, last_open) "
+                "VALUES (%s, %s, %s) "
+                "ON CONFLICT (user_id, case_type) DO UPDATE SET last_open = EXCLUDED.last_open",
+                (user_id, case_type, now.isoformat()),
+            )
+        conn.commit()
+        return True, "ok", new_balance, 0
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] claim_case_purchase error: {e}")
+        return False, "database", 0, 0
+    finally:
+        release_conn(conn)
+
+
 def add_msg(user_id: int, amount: int):
     """Начисляет msg без транзакции."""
     conn = get_conn()
