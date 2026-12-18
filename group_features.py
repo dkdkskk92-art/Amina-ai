@@ -420,10 +420,12 @@ class GroupMessageMiddleware(BaseMiddleware):
             print(f"[GROUP-STATS] Ошибка записи сообщения: {e}")
         if event.chat.id == MODERATION_CHAT_ID and event.from_user and not event.from_user.is_bot:
             try:
+                links = await _message_links(event)
+                if not links:
+                    return await handler(event, data)
                 member = await self.bot.get_chat_member(event.chat.id, event.from_user.id)
                 if member.status in ("creator", "administrator"):
                     return await handler(event, data)
-                links = await _message_links(event)
                 bad_link = False
                 for link in links:
                     if not await _resolve_link_to_user(self.bot, link):
