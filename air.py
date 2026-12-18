@@ -1352,6 +1352,11 @@ async def cb_pet_noop(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("pet_rename_"))
 async def cb_pet_rename(callback: CallbackQuery):
+    async with get_user_lock(callback.from_user.id):
+        await _cb_pet_rename_locked(callback)
+
+
+async def _cb_pet_rename_locked(callback: CallbackQuery):
     # Формат: pet_rename_{pet_id}_{new_name}
     # new_name может содержать подчёркивания, поэтому парсим аккуратно
     data = callback.data[len("pet_rename_"):]
@@ -1397,11 +1402,19 @@ async def cb_pet_rename(callback: CallbackQuery):
         )
         return
 
+    spent, balance_after_spend = try_spend_balance(user_id, PET_RENAME_PRICE)
+    if not spent:
+        await callback.answer(
+            f"😢 Баланс изменился. Доступно: {balance_after_spend} msg",
+            show_alert=True,
+        )
+        return
+
     if not pet_rename(pet_id, new_name):
+        add_balance(user_id, PET_RENAME_PRICE)
         await callback.answer("❌ Ошибка переименования", show_alert=True)
         return
 
-    add_balance(user_id, -PET_RENAME_PRICE)
     log_transaction(user_id, user_id, -PET_RENAME_PRICE, "pet_rename")
 
     try:
@@ -1531,6 +1544,11 @@ async def _pet_apply_mood_decay(pet_row):
 
 @dp.callback_query(F.data.startswith("pet_feed_"))
 async def cb_pet_feed(callback: CallbackQuery):
+    async with get_user_lock(callback.from_user.id):
+        await _cb_pet_feed_locked(callback)
+
+
+async def _cb_pet_feed_locked(callback: CallbackQuery):
     try:
         pet_id = int(callback.data.replace("pet_feed_", ""))
     except ValueError:
@@ -1580,8 +1598,14 @@ async def cb_pet_feed(callback: CallbackQuery):
         )
         return
 
-    # ─── Кормим ───
-    add_balance(user.id, -PET_FEED_PRICE)
+    # ─── Атомарно списываем и кормим ───
+    spent, balance_after_spend = try_spend_balance(user.id, PET_FEED_PRICE)
+    if not spent:
+        await callback.answer(
+            f"😢 Баланс изменился. Доступно: {balance_after_spend} msg",
+            show_alert=True,
+        )
+        return
     log_transaction(user.id, user.id, -PET_FEED_PRICE, "pet_feed")
     pet_feed(pid)
 
@@ -1612,6 +1636,11 @@ async def cb_pet_feed(callback: CallbackQuery):
 # =====================================
 
 async def _pet_do_action(user_id: int, pet_id: int, action: str, edit_target):
+    async with get_user_lock(user_id):
+        return await _pet_do_action_locked(user_id, pet_id, action, edit_target)
+
+
+async def _pet_do_action_locked(user_id: int, pet_id: int, action: str, edit_target):
     """
     Выполняет действие над питомцем.
     edit_target — Message или CallbackQuery.message для редактирования.
@@ -9867,8 +9896,14 @@ async def cmd_anon(message: Message):
         )
         return
 
-    # ─── Списываем заранее ───
-    add_balance(user.id, -PRICE_ANON)
+    # ─── Атомарно списываем стоимость ───
+    spent, balance_after_spend = try_spend_balance(user.id, PRICE_ANON)
+    if not spent:
+        await message.answer(
+            f"😢 Баланс изменился. Доступно: {balance_after_spend} msg",
+            parse_mode="HTML",
+        )
+        return
 
     # ─── Кнопка «Пожаловаться» ───
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -10178,17 +10213,14 @@ async def cb_marry(callback: CallbackQuery):
             await callback.answer()
             return
 
-        from_balance = get_balance(from_id)
-        if from_balance < MARRY_PRICE:
+        spent, from_balance = try_spend_balance(from_id, MARRY_PRICE)
+        if not spent:
             _marry_invites.pop(invite_id, None)
             await callback.message.edit_text(
                 f"❌ У {invite['from_name']} недостаточно msg для оплаты"
             )
             await callback.answer()
             return
-
-        # ✅ Списываем ДО создания
-        add_balance(from_id, -MARRY_PRICE)
 
         # marry_users теперь возвращает (ok, err)
         ok, err = marry_users(from_id, to_id)
