@@ -2578,12 +2578,6 @@ async def _open_case_animation(message, case_key, kind, msg_amount, vip_days, vi
         await message.answer(result_text, parse_mode="HTML", reply_markup=kb)
 
 async def _handle_case_open(message: Message, case_key: str):
-    """Сериализует команды открытия кейсов одного игрока."""
-    async with get_user_lock(message.from_user.id):
-        await _handle_case_open_locked(message, case_key)
-
-
-async def _handle_case_open_locked(message: Message, case_key: str):
     log_cmd(f"🎁 /{case_key}", message)
     user = message.from_user
     ensure_user(user)
@@ -2651,7 +2645,13 @@ async def _handle_case_open_locked(message: Message, case_key: str):
             )
             return
 
-        add_balance(user.id, -price)
+        spent, balance_after_spend = try_spend_balance(user.id, price)
+        if not spent:
+            await message.answer(
+                f"😢 <b>Баланс изменился.</b> Доступно: {balance_after_spend:,} msg",
+                parse_mode="HTML",
+            )
+            return
         log_transaction(user.id, user.id, -price, "case")
         set_case_cooldown(user.id, case_key)
 
@@ -3148,8 +3148,14 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
         )
         return
 
-    # ─── Списываем ───
-    add_balance(owner_id, -price)
+    # ─── Атомарно списываем ───
+    spent, balance_after_spend = try_spend_balance(owner_id, price)
+    if not spent:
+        await callback.answer(
+            f"😢 Недостаточно msg! Доступно: {balance_after_spend:,}",
+            show_alert=True,
+        )
+        return
     log_transaction(owner_id, owner_id, -price, "case")
 
     if not is_pet_case:
@@ -7367,7 +7373,16 @@ async def _casino_play(user, bet: int, edit_target):
     vip = is_vip_active(user.id)
     lucky = is_lucky_active(user.id)
 
-    add_balance(user.id, -bet)
+    spent, balance_after_spend = try_spend_balance(user.id, bet)
+    if not spent:
+        try:
+            await edit_target.edit_text(
+                f"😢 <b>Недостаточно msg для ставки.</b>\n└─ Доступно: {balance_after_spend:,} msg",
+                parse_mode="HTML",
+            )
+        except Exception:
+            pass
+        return
     result, mult, kind, header, line_symbol = _casino_generate_result(lucky)
 
     a, b, c = result
