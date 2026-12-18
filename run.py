@@ -13,7 +13,7 @@ async def main():
     treasury_ensure()
 
     # Импорт air регистрирует игровые обработчики.
-    # Импорт api добавляет обработчики Stars на ТОТ ЖЕ Dispatcher.
+    # API создаёт счета, а единые обработчики платежей зарегистрированы в air.py.
     import air
     from air import bot, dp
     from api import app
@@ -33,7 +33,7 @@ async def main():
     print("[START] Запускаю единственный Telegram polling.")
 
     try:
-        await bot.delete_webhook(drop_pending_updates=True)
+        await bot.delete_webhook(drop_pending_updates=False)
         await dp.start_polling(bot)
     finally:
         await runner.cleanup()
