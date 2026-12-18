@@ -372,6 +372,7 @@
             rulesReturnTabIndex = currentTabIndex;
             document.getElementById(`screen-${tabs[currentTabIndex]}`).style.display = 'none';
             document.getElementById('screen-rules').style.display = 'flex';
+            document.querySelector('.bottom-nav').style.display = 'none';
             document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
             rulesOpen = true;
             switchRules('bot');
@@ -380,6 +381,7 @@
         function closeRules() {
             if (!rulesOpen) return;
             document.getElementById('screen-rules').style.display = 'none';
+            document.querySelector('.bottom-nav').style.display = 'flex';
             document.getElementById(`screen-${tabs[rulesReturnTabIndex]}`).style.display = 'flex';
             document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
             const navButton = document.getElementById(`nav-${tabs[rulesReturnTabIndex]}`);
