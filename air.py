@@ -11608,11 +11608,9 @@ async def cmd_warn(message: Message):
         await message.answer("❌ Нельзя предупредить владельца")
         return
 
-    can, reason_err = can_warn(actor_id, target_id)
-    if not can:
-        await message.answer(reason_err)
-        return
-
+    # Warn не наследует ранговую защиту: модератор может выдать предупреждение
+    # пользователю с более высоким рангом. Главный владелец и сам модератор
+    # по-прежнему защищены отдельными проверками выше.
     if get_active_ban(target_id):
         await message.answer(f"⚠️ <b>{target_name} уже забанен</b>\n└─ Сначала /unban", parse_mode="HTML")
         return
