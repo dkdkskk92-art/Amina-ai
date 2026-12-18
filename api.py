@@ -525,7 +525,7 @@ async def handle_get_top(request):
             custom_id = d[6] if len(d) > 6 else d[0]
             try: nick, _ = get_nick(d[0])
             except: nick = None
-            name = nick or d[2] or (f"@{d[1]}" if d[1] else "Игрок")
+            name = nick or "Игрок"
             return name, custom_id
         for uid in married_users:
             try:
