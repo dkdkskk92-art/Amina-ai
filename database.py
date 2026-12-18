@@ -3574,7 +3574,6 @@ def delete_account(user_id: int) -> bool:
     cur = conn.cursor()
 
     try:
-        cur.execute("INSERT OR IGNORE INTO deleted_accounts (user_id, deleted_at) VALUES (%s, %s)", (user_id, datetime.now().isoformat()))
         # 1) Если в браке — разводим (баланс делится пополам)
         marriage = get_marriage(user_id)
         if marriage:
@@ -3652,7 +3651,8 @@ def delete_account(user_id: int) -> bool:
             (user_id,)
         )
 
-        # 9) Сама запись users — в самом конце
+        # 9) Фиксируем запрет повторной регистрации и удаляем профиль в одной транзакции.
+        cur.execute("INSERT OR IGNORE INTO deleted_accounts (user_id, deleted_at) VALUES (%s, %s)", (user_id, datetime.now().isoformat()))
         cur.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
 
         conn.commit()
