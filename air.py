@@ -9843,7 +9843,7 @@ async def cmd_anon(message: Message):
         await bot.send_message(
             target_id,
             f"💌 <b>Анонимное сообщение</b>\n\n"
-            f"<blockquote>{text}</blockquote>",
+            f"<blockquote>{html.escape(text)}</blockquote>",
             parse_mode="HTML",
             reply_markup=kb
         )
