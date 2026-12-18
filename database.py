@@ -383,7 +383,7 @@ def init_db():
     # Освобождаем этот номер до назначения ID остальным пользователям.
     cur.execute("SELECT user_id, custom_id FROM users WHERE user_id = %s", (OWNER_ID,))
     owner_row = cur.fetchone()
-    if owner_row and owner_row[1] != 1:
+    if owner_row:
         cur.execute(
             "SELECT user_id FROM users WHERE custom_id = 1 AND user_id != %s",
             (OWNER_ID,),
