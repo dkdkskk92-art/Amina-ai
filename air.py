@@ -7694,6 +7694,9 @@ async def cmd_ball(message: Message):
 async def cmd_daily(message: Message):
     log_cmd("🎁 /daily", message)
     user = message.from_user
+    if is_account_deleted(user.id):
+        await message.answer("⛔ Этот аккаунт удалён без возможности восстановления.")
+        return
     ensure_user(user)
 
     lock = get_user_lock(user.id)
@@ -7906,7 +7909,7 @@ async def cmd_daily(message: Message):
         await log_to_channel(
             f"🎁 <b>Streak 7/7!</b>\n"
             f"└─ Юзер: {user.full_name} (<code>{user.id}</code>)\n"
-            f"└─ Получено: <b>+{amount:,}</b> msg"
+            f"└─ Получено: <b>{prize_text}</b>"
         )
 
 
