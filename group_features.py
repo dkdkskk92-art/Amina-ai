@@ -207,8 +207,12 @@ async def cmd_statgroup(message: Message):
     if message.chat.type not in ("group", "supergroup"):
         await message.answer("Эта команда работает только в группах.")
         return
-    _upsert_group(message.chat)
-    await message.answer("📊 Выбери период статистики:", reply_markup=_stats_keyboard(message.chat.id))
+    try:
+        _upsert_group(message.chat)
+        await message.answer("📊 Выбери период статистики:", reply_markup=_stats_keyboard(message.chat.id))
+    except Exception as e:
+        print(f"[GROUP-STATS] Не удалось открыть статистику для {message.chat.id}: {e}")
+        await message.answer("Не удалось загрузить статистику группы. Попробуй ещё раз позже.")
 
 @router.callback_query(lambda c: bool(c.data and c.data.startswith("sg:")))
 async def cb_statgroup(callback: CallbackQuery):
@@ -308,7 +312,14 @@ async def cb_groups(callback: CallbackQuery, bot: Bot):
 
 @router.message(Command("topgroups"))
 async def cmd_topgroups(message: Message, bot: Bot):
-    groups = _tracked_groups()
+    try:
+        if message.chat.type in ("group", "supergroup"):
+            _upsert_group(message.chat)
+        groups = _tracked_groups()
+    except Exception as e:
+        print(f"[GROUP-STATS] Не удалось получить список групп: {e}")
+        await message.answer("Не удалось загрузить рейтинг групп. Попробуй ещё раз позже.")
+        return
     if not groups:
         await message.answer("Пока нет зарегистрированных групп.")
         return
