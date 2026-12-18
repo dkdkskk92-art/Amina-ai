@@ -311,7 +311,7 @@ def _p(emoji_id: str, fallback: str = "•") -> str:
     """Обёртка премиум-эмодзи в HTML-тег."""
     return f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji>'
 
-FALLBACK_PHOTO = "AgACAgIAAxkBAAILu2rNjFR6CE9NdRrgp27N9BwmlO-9AALkHWsbjhRxSq6BR2Q4O82xAQADAgADeAADPQQ"
+FALLBACK_PHOTO = "AgACAgIAAxkBAAOFayUqsMi5VxpeFSOp862hc45PiE8AAnoiaxuQ4ilJ9gH8ZlU33bEBAAMCAAN4AAM9BA"
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
