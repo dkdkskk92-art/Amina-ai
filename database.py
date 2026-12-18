@@ -4219,6 +4219,43 @@ def wedding_case_get_cooldown(user_id: int):
     return r[0] if r else None
 
 
+def wedding_case_claim_if_available(user_id: int, cooldown_hours: int = 24) -> bool:
+    """Атомарно резервирует свадебный кейс для всей пары, а не для одного супруга."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute(
+            "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
+            (user_id, user_id),
+        )
+        marriage = cur.fetchone()
+        if not marriage:
+            conn.rollback()
+            return False
+
+        now = datetime.now()
+        now_iso = now.isoformat()
+        cutoff = (now - timedelta(hours=cooldown_hours)).isoformat()
+        cur.execute(
+            "UPDATE marriages SET last_case_at = %s "
+            "WHERE id = %s AND (last_case_at IS NULL OR last_case_at <= %s)",
+            (now_iso, marriage[0], cutoff),
+        )
+        claimed = cur.rowcount == 1
+        if claimed:
+            conn.commit()
+        else:
+            conn.rollback()
+        return claimed
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] wedding_case_claim_if_available error: {e}")
+        return False
+    finally:
+        release_conn(conn)
+
+
 def wedding_case_set_cooldown(user_id: int):
     """Ставит кулдаун кейса паре."""
     row = get_marriage(user_id)
