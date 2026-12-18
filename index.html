@@ -639,6 +639,12 @@
                 html += `<div class="rules-item"><div class="rules-header" onclick="toggleRule(${index})"><span>${rule.title}</span><span id="icon-${currentRuleType}-${index}">➕</span></div><div class="rules-content" id="content-${currentRuleType}-${index}">${rule.text}</div></div>`;
             });
             list.innerHTML = html;
+            list.style.display = 'block';
+            list.style.visibility = 'visible';
+            const firstContent = list.querySelector('.rules-content');
+            const firstIcon = list.querySelector('.rules-header span:last-child');
+            if (firstContent) firstContent.classList.add('open');
+            if (firstIcon) firstIcon.innerText = '➖';
         }
 
         function toggleRule(index) {
