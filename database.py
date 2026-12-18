@@ -2550,6 +2550,7 @@ def marry_users(user1_id: int, user2_id: int) -> tuple:
 
     conn = get_conn()
     cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
 
     # Уже в браке?
     cur.execute(
@@ -2611,48 +2612,66 @@ def marry_users(user1_id: int, user2_id: int) -> tuple:
 
 def divorce_users(user_id: int) -> tuple:
     """
-    Развод. 10% сгорает в казну, 90% делится пополам.
-    Обоим ставится кулдаун на брак (last_divorce_at).
+    Атомарно завершает брак: делит общий счёт, фиксирует кулдаун и штраф.
     Возвращает (ok, half1, half2, penalty).
     """
-    row = get_marriage(user_id)
-    if not row:
-        return False, 0, 0, 0
-
-    marriage_id, u1, u2, balance = row
-
-    # Штраф 10%
-    penalty = balance * 10 // 100
-    remainder = balance - penalty
-
-    # Делим пополам (остаток от нечётной — второму)
-    half1 = remainder // 2
-    half2 = remainder - half1
-
-    now_iso = datetime.now().isoformat()
-
     conn = get_conn()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute(
+            "SELECT id, user1_id, user2_id, balance FROM marriages "
+            "WHERE user1_id = %s OR user2_id = %s LIMIT 1",
+            (user_id, user_id),
+        )
+        row = cur.fetchone()
+        if not row:
+            conn.rollback()
+            return False, 0, 0, 0
 
-    cur.execute("DELETE FROM marriages WHERE id = %s", (marriage_id,))
-    cur.execute("UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s", (half1, u1))
-    cur.execute("UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s", (half2, u2))
+        marriage_id, u1, u2, balance = row
+        penalty = balance * 10 // 100
+        remainder = balance - penalty
+        half1 = remainder // 2
+        half2 = remainder - half1
+        now_iso = datetime.now().isoformat()
 
-    # Кулдаун обоим
-    cur.execute(
-        "UPDATE users SET last_divorce_at = %s WHERE user_id IN (%s, %s)",
-        (now_iso, u1, u2)
-    )
+        cur.execute("DELETE FROM marriages WHERE id = %s", (marriage_id,))
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False, 0, 0, 0
 
-    conn.commit()
-    release_conn(conn)
+        cur.execute(
+            "UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s",
+            (half1, u1),
+        )
+        cur.execute(
+            "UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s",
+            (half2, u2),
+        )
+        cur.execute(
+            "UPDATE users SET last_divorce_at = %s WHERE user_id IN (%s, %s)",
+            (now_iso, u1, u2),
+        )
+        if penalty > 0:
+            cur.execute(
+                "UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s",
+                (penalty, BOT_TREASURY_ID),
+            )
+            cur.execute(
+                "INSERT INTO transactions (from_id, to_id, amount, kind, created_at) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (u1, BOT_TREASURY_ID, penalty, "divorce_penalty", now_iso),
+            )
 
-    # Штраф → в казну
-    if penalty > 0:
-        add_balance(BOT_TREASURY_ID, penalty)
-        log_transaction(u1, BOT_TREASURY_ID, penalty, "divorce_penalty")
-
-    return True, half1, half2, penalty
+        conn.commit()
+        return True, half1, half2, penalty
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] divorce_users error: {e}")
+        return False, 0, 0, 0
+    finally:
+        release_conn(conn)
 
 
 def get_marriage_date(user_id: int):
