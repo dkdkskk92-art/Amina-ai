@@ -9894,6 +9894,49 @@ async def _send_to_moderators(text: str, kb=None):
     except Exception:
         pass
 
+_reported_anon_messages: set[tuple[int, int]] = set()
+
+
+@dp.callback_query(F.data.startswith("anon_report_"))
+async def cb_anon_report(callback: CallbackQuery):
+    """Принимает жалобу только от получателя анонимного сообщения."""
+    parts = (callback.data or "").split("_")
+    if len(parts) != 4:
+        await callback.answer("⚠️ Некорректная жалоба", show_alert=True)
+        return
+    try:
+        sender_id = int(parts[2])
+        target_id = int(parts[3])
+    except ValueError:
+        await callback.answer("⚠️ Некорректная жалоба", show_alert=True)
+        return
+
+    if callback.from_user.id != target_id or callback.message.chat.id != target_id:
+        await callback.answer("❌ Пожаловаться может только получатель сообщения", show_alert=True)
+        return
+
+    message_key = (callback.message.chat.id, callback.message.message_id)
+    if message_key in _reported_anon_messages:
+        await callback.answer("ℹ️ Эта анонимка уже отправлена на проверку", show_alert=True)
+        return
+
+    _reported_anon_messages.add(message_key)
+    raw_text = callback.message.text or callback.message.caption or ""
+    reported_text = raw_text.partition("\n\n")[2] or raw_text
+    report = (
+        "🚨 <b>Жалоба на анонимное сообщение</b>\n\n"
+        f"└─ Отправитель: <code>{sender_id}</code>\n"
+        f"└─ Получатель: <code>{target_id}</code>\n"
+        f"└─ Сообщение:\n<blockquote>{html.escape(reported_text)}</blockquote>"
+    )
+    await _send_to_moderators(report)
+    try:
+        await callback.message.edit_reply_markup(reply_markup=None)
+    except Exception as e:
+        print(f"[ANON-REPORT] Не удалось убрать кнопку жалобы: {e}")
+    await callback.answer("✅ Жалоба отправлена администрации")
+
+
 # =====================================
 #  /marry, /divorce
 # =====================================
