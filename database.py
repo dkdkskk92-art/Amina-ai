@@ -470,10 +470,21 @@ def ensure_user(user) -> dict:
         cur = conn.cursor()
         # Блокируем конкурирующие регистрации до чтения MAX(custom_id).
         cur.execute("BEGIN IMMEDIATE")
-        cur.execute("SELECT 1 FROM deleted_accounts WHERE user_id = %s", (user.id,))
-        if cur.fetchone():
-            conn.rollback()
-            return None
+        cur.execute(
+            "SELECT deleted_at FROM deleted_accounts WHERE user_id = %s",
+            (user.id,),
+        )
+        deleted_row = cur.fetchone()
+        if deleted_row:
+            try:
+                blocked_until = datetime.fromisoformat(deleted_row[0])
+            except (TypeError, ValueError):
+                conn.rollback()
+                return None
+            if blocked_until > datetime.now():
+                conn.rollback()
+                return None
+            cur.execute("DELETE FROM deleted_accounts WHERE user_id = %s", (user.id,))
         cur.execute("SELECT user_id FROM users WHERE user_id = %s", (user.id,))
         exists = cur.fetchone()
 
@@ -1335,14 +1346,26 @@ def claim_daily_wheel(user_id: int, prize_type: str, value: int, streak: int, co
         release_conn(conn)
 
 
-def is_account_deleted(user_id: int) -> bool:
+def get_account_deletion_until(user_id: int):
+    """Возвращает конец семидневного запрета или None, если он истёк/отсутствует."""
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT 1 FROM deleted_accounts WHERE user_id = %s", (user_id,))
-        return cur.fetchone() is not None
+        cur.execute("SELECT deleted_at FROM deleted_accounts WHERE user_id = %s", (user_id,))
+        row = cur.fetchone()
+        if not row:
+            return None
+        try:
+            blocked_until = datetime.fromisoformat(row[0])
+        except (TypeError, ValueError):
+            return datetime.max
+        return blocked_until if blocked_until > datetime.now() else None
     finally:
         release_conn(conn)
+
+
+def is_account_deleted(user_id: int) -> bool:
+    return get_account_deletion_until(user_id) is not None
 
 def get_daily_streak(user_id: int) -> int:
     conn = get_conn()
@@ -1428,12 +1451,18 @@ def _all_effective_balances() -> dict:
     return scores
 
 def get_user_rank(user_id: int) -> int:
-    """Возвращает место в топе с учётом браков."""
-    my_balance = get_balance(user_id)
+    """Возвращает уникальное место в рейтинге с учётом общего баланса пары."""
     scores = _all_effective_balances()
+    if user_id not in scores:
+        return 999999
 
-    higher = sum(1 for b in scores.values() if b > my_balance)
-    return higher + 1
+    # При равном балансе первое место получает один участник по стабильному
+    # правилу: меньший Telegram ID.
+    ordered_ids = sorted(scores, key=lambda uid: (-scores[uid], uid))
+    try:
+        return ordered_ids.index(user_id) + 1
+    except ValueError:
+        return 999999
 
 
 def get_history(user_id: int, limit: int = 10):
@@ -3652,7 +3681,12 @@ def delete_account(user_id: int) -> bool:
         )
 
         # 9) Фиксируем запрет повторной регистрации и удаляем профиль в одной транзакции.
-        cur.execute("INSERT OR IGNORE INTO deleted_accounts (user_id, deleted_at) VALUES (%s, %s)", (user_id, datetime.now().isoformat()))
+        blocked_until = (datetime.now() + timedelta(days=7)).isoformat()
+        cur.execute(
+            "INSERT INTO deleted_accounts (user_id, deleted_at) VALUES (%s, %s) "
+            "ON CONFLICT(user_id) DO UPDATE SET deleted_at = excluded.deleted_at",
+            (user_id, blocked_until),
+        )
         cur.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
 
         conn.commit()
