@@ -605,9 +605,21 @@
             casesHtml += '</div>';
             document.getElementById('cases-list').innerHTML = casesHtml;
 
-            const starsPkgs = [{msg: "1 000", stars: 1}, {msg: "5 000", stars: 5}, {msg: "110 000", stars: 100}, {msg: "230 000", stars: 200}, {msg: "600 000", stars: 500}, {msg: "1 000 000", stars: 1000}];
+            const starsPkgs = [
+                {msg: "1 000", stars: 1, bonus: 0},
+                {msg: "5 000", stars: 5, bonus: 0},
+                {msg: "10 000", stars: 10, bonus: 0},
+                {msg: "52 500", stars: 50, bonus: 5},
+                {msg: "110 000", stars: 100, bonus: 10},
+                {msg: "230 000", stars: 200, bonus: 15},
+                {msg: "600 000", stars: 500, bonus: 20},
+                {msg: "1 000 000", stars: 1000, bonus: 0}
+            ];
             let starsHtml = '';
-            starsPkgs.forEach(p => { starsHtml += `<div class="item-card" onclick="buyStars(${p.stars})"><div class="item-info"><h4>${p.msg} msg</h4></div><div style="font-weight: 800; color: #e6a817;">${p.stars} ⭐</div></div>`; });
+            starsPkgs.forEach(p => {
+                const bonusLabel = p.bonus ? `<p>🎁 Бонус +${p.bonus}%</p>` : '';
+                starsHtml += `<div class="item-card" onclick="buyStars(${p.stars})"><div class="item-info"><h4>${p.msg} msg</h4>${bonusLabel}</div><div style="font-weight: 800; color: #e6a817;">${p.stars} ⭐</div></div>`;
+            });
             document.getElementById('stars-list').innerHTML = starsHtml;
         }
 
