@@ -85,6 +85,18 @@ def _upsert_group(chat, member_count=None):
 def _record_message(message):
     if message.chat.type not in ("group", "supergroup") or not message.from_user or message.from_user.is_bot:
         return
+    service_fields = (
+        "new_chat_members", "left_chat_member", "new_chat_title",
+        "new_chat_photo", "delete_chat_photo", "group_chat_created",
+        "supergroup_chat_created", "migrate_to_chat_id", "migrate_from_chat_id",
+        "pinned_message", "video_chat_started", "video_chat_ended",
+        "video_chat_scheduled", "forum_topic_created", "forum_topic_closed",
+        "forum_topic_reopened", "forum_topic_edited", "general_forum_topic_hidden",
+        "general_forum_topic_unhidden", "boost_added", "giveaway_created",
+        "giveaway_winners", "giveaway_completed",
+    )
+    if any(getattr(message, field, None) for field in service_fields):
+        return
     created = message.date.astimezone(TZ).isoformat() if message.date else _now().isoformat()
     user = message.from_user
     full_name = " ".join(x for x in (user.first_name, user.last_name) if x).strip()
