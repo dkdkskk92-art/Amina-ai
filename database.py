@@ -379,17 +379,49 @@ def init_db():
     cur.execute("SELECT user_id FROM users WHERE custom_id IS NULL ORDER BY user_id")
     users_without_id = cur.fetchall()
 
+    # Внутренний ID главного владельца зарезервирован как 1.
+    # Освобождаем этот номер до назначения ID остальным пользователям.
+    cur.execute("SELECT user_id, custom_id FROM users WHERE user_id = %s", (OWNER_ID,))
+    owner_row = cur.fetchone()
+    if owner_row and owner_row[1] != 1:
+        cur.execute(
+            "SELECT user_id FROM users WHERE custom_id = 1 AND user_id != %s",
+            (OWNER_ID,),
+        )
+        users_with_reserved_id = cur.fetchall()
+        cur.execute("SELECT COALESCE(MAX(custom_id), 0) FROM users")
+        max_id = cur.fetchone()[0] or 0
+        for (reserved_user_id,) in users_with_reserved_id:
+            max_id += 1
+            cur.execute(
+                "UPDATE users SET custom_id = %s WHERE user_id = %s",
+                (max_id, reserved_user_id),
+            )
+        cur.execute("UPDATE users SET custom_id = 1 WHERE user_id = %s", (OWNER_ID,))
+
     if users_without_id:
         start_date = datetime(2026, 10, 2)  # 2 октября
         current_date_offset = 0
+        users_without_id.sort(key=lambda row: row[0] != OWNER_ID)
 
         for (uid,) in users_without_id:
-            cur.execute("SELECT MAX(custom_id) FROM users")
+            cur.execute("SELECT COALESCE(MAX(custom_id), 0) FROM users")
             max_id = cur.fetchone()[0] or 0
+            new_id = 1 if uid == OWNER_ID else max_id + 1
 
-            new_id = max_id + 1
             if uid == OWNER_ID:
-                new_id = 1
+                # На случай, если владелец был пустой записью с NULL custom_id.
+                cur.execute(
+                    "SELECT user_id FROM users WHERE custom_id = 1 AND user_id != %s",
+                    (OWNER_ID,),
+                )
+                conflicts = cur.fetchall()
+                for (conflict_id,) in conflicts:
+                    max_id += 1
+                    cur.execute(
+                        "UPDATE users SET custom_id = %s WHERE user_id = %s",
+                        (max_id, conflict_id),
+                    )
 
             if uid == OWNER_ID:
                 reg_date = start_date
@@ -399,7 +431,7 @@ def init_db():
 
             cur.execute(
                 "UPDATE users SET custom_id = %s, registered_at = %s WHERE user_id = %s",
-                (new_id, reg_date.isoformat(), uid)
+                (new_id, reg_date.isoformat(), uid),
             )
 
     conn.commit()
@@ -429,8 +461,24 @@ def ensure_user(user) -> dict:
 
         now_iso = datetime.now().isoformat()
         if exists is None:
-            cur.execute("SELECT COALESCE(MAX(custom_id), 0) + 1 FROM users")
-            new_id = cur.fetchone()[0]
+            if user.id == OWNER_ID:
+                cur.execute(
+                    "SELECT user_id FROM users WHERE custom_id = 1 AND user_id != %s",
+                    (OWNER_ID,),
+                )
+                conflicts = cur.fetchall()
+                cur.execute("SELECT COALESCE(MAX(custom_id), 0) FROM users")
+                max_id = cur.fetchone()[0] or 0
+                for (conflict_id,) in conflicts:
+                    max_id += 1
+                    cur.execute(
+                        "UPDATE users SET custom_id = %s WHERE user_id = %s",
+                        (max_id, conflict_id),
+                    )
+                new_id = 1
+            else:
+                cur.execute("SELECT COALESCE(MAX(custom_id), 0) + 1 FROM users")
+                new_id = cur.fetchone()[0]
             cur.execute(
                 "INSERT INTO users "
                 "(user_id, username, full_name, msg_count, vip_until, last_daily, "
