@@ -418,48 +418,58 @@ def get_next_custom_id() -> int:
 
 
 def ensure_user(user) -> dict:
-    """Создаёт пользователя, если его нет. Выдаёт custom_id и дату."""
+    """Создаёт или обновляет пользователя атомарно, без гонки за custom_id."""
     conn = get_conn()
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
+        # Блокируем конкурирующие регистрации до чтения MAX(custom_id).
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute("SELECT user_id FROM users WHERE user_id = %s", (user.id,))
+        exists = cur.fetchone()
 
-    cur.execute("SELECT user_id, custom_id FROM users WHERE user_id = %s", (user.id,))
-    row = cur.fetchone()
-
-    if row is None:
-        new_id = get_next_custom_id()
         now_iso = datetime.now().isoformat()
+        if exists is None:
+            cur.execute("SELECT COALESCE(MAX(custom_id), 0) + 1 FROM users")
+            new_id = cur.fetchone()[0]
+            cur.execute(
+                "INSERT INTO users "
+                "(user_id, username, full_name, msg_count, vip_until, last_daily, "
+                "last_activity, custom_id, registered_at) "
+                "VALUES (%s, %s, %s, 0, NULL, NULL, %s, %s, %s)",
+                (user.id, user.username, user.full_name, now_iso, new_id, now_iso)
+            )
+        else:
+            cur.execute(
+                "UPDATE users SET username = %s, full_name = %s, last_activity = %s "
+                "WHERE user_id = %s",
+                (user.username, user.full_name, now_iso, user.id)
+            )
 
         cur.execute(
-            "INSERT INTO users (user_id, username, full_name, msg_count, vip_until, last_daily, last_activity, custom_id, registered_at) "
-            "VALUES (%s, %s, %s, 0, NULL, NULL, %s, %s, %s)",
-            (user.id, user.username, user.full_name, now_iso, new_id, now_iso)
+            "SELECT user_id, username, full_name, msg_count, vip_until, last_daily, "
+            "custom_id, registered_at FROM users WHERE user_id = %s",
+            (user.id,)
         )
-    else:
-        cur.execute(
-            "UPDATE users SET username = %s, full_name = %s, last_activity = %s WHERE user_id = %s",
-            (user.username, user.full_name, datetime.now().isoformat(), user.id)
-        )
+        row = cur.fetchone()
+        conn.commit()
+        if row is None:
+            raise RuntimeError(f"Не удалось сохранить пользователя {user.id}")
 
-    conn.commit()
-
-    cur.execute(
-        "SELECT user_id, username, full_name, msg_count, vip_until, last_daily, custom_id, registered_at "
-        "FROM users WHERE user_id = %s",
-        (user.id,)
-    )
-    row = cur.fetchone()
-    release_conn(conn)
-
-    return {
-        "user_id": row[0],
-        "username": row[1],
-        "full_name": row[2],
-        "msg_count": row[3],
-        "vip_until": row[4],
-        "last_daily": row[5],
-        "custom_id": row[6],
-        "registered_at": row[7]
-    }
+        return {
+            "user_id": row[0],
+            "username": row[1],
+            "full_name": row[2],
+            "msg_count": row[3],
+            "vip_until": row[4],
+            "last_daily": row[5],
+            "custom_id": row[6],
+            "registered_at": row[7],
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        release_conn(conn)
 
 
 def get_user(user_id: int):
