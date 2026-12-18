@@ -7857,13 +7857,20 @@ async def cmd_daily(message: Message):
     streak_bar = "▰" * filled + "▱" * (7 - filled)
 
     # ─── Сборка финального текста ───
+    if chosen["type"] == "msg":
+        prize_text = f"💰 <b>+{amount:,}</b> msg"
+    elif chosen["type"] == "vip":
+        prize_text = f"👑 <b>VIP на {chosen['value']} дн.</b>"
+    else:
+        prize_text = "💨 <b>Сегодня без приза. Повезёт завтра!</b>"
+
     final_text = (
         f"🎉 <b>Подарок открыт!</b>{vip_mark}\n\n"
-        f"💰 <b>+{amount:,}</b> msg\n\n"
+        f"{prize_text}\n\n"
         f"💕 <i>{final_phrase}</i>\n\n"
         f"{streak_note}\n"
         f"{streak_bar} {display_streak}/7\n\n"
-        f"└─ Завтра: +{next_amount:,} msg"
+        f"└─ Завтра колесо снова будет доступно через 24 часа."
     )
 
     if not is_bonus_day:
