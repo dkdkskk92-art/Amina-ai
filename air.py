@@ -71,7 +71,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     get_bot_soon, set_bot_soon,
     clear_bot_soon,
     get_all_user_ids,
-    get_case_cooldown, set_case_cooldown, clear_case_cooldown, claim_case_cooldown_if_available,
+    get_case_cooldown, set_case_cooldown, clear_case_cooldown, claim_case_cooldown_if_available, claim_case_purchase,
     DB_PATH, backup_database, get_conn, release_conn,
     init_db, ensure_user, get_user, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
@@ -2611,49 +2611,30 @@ async def _handle_case_open(message: Message, case_key: str):
         cooldown_seconds = (
             case_data["cooldown_vip"] if vip else case_data["cooldown_normal"]
         )
-        cooldown = timedelta(seconds=cooldown_seconds)
-
-        last_open = get_case_cooldown(user.id, case_key)
-        if last_open:
-            try:
-                last_dt = datetime.fromisoformat(last_open)
-                elapsed = datetime.now() - last_dt
-                if elapsed < cooldown:
-                    remaining = cooldown - elapsed
-                    m = remaining.seconds // 60
-                    s = remaining.seconds % 60
-                    time_text = f"{m} мин {s} сек" if m > 0 else f"{s} сек"
-                    vip_hint = "" if vip else "\n\n💡 С VIP кулдаун короче в 2 раза"
-                    await message.answer(
-                        f"⏳ <b>Кейс на перезарядке</b>\n"
-                        f"└─ Ждать: <b>{time_text}</b>{vip_hint}",
-                        parse_mode="HTML"
-                    )
-                    return
-            except ValueError:
-                pass
-
-        balance = get_balance(user.id)
-        if balance < price:
-            missing = price - balance
-            await message.answer(
-                f"😢 <b>Недостаточно msg!</b>\n\n"
-                f"└─ Нужно: {price:,}\n"
-                f"└─ У тебя: {balance:,}\n"
-                f"└─ 💡 Не хватает: {missing:,}",
-                parse_mode="HTML"
-            )
-            return
-
-        spent, balance_after_spend = try_spend_balance(user.id, price)
-        if not spent:
-            await message.answer(
-                f"😢 <b>Баланс изменился.</b> Доступно: {balance_after_spend:,} msg",
-                parse_mode="HTML",
-            )
+        purchased, reason, current_balance, remaining_seconds = claim_case_purchase(
+            user.id, case_key, price, cooldown_seconds
+        )
+        if not purchased:
+            if reason == "cooldown":
+                minutes = remaining_seconds // 60
+                seconds = remaining_seconds % 60
+                time_text = f"{minutes} мин {seconds} сек" if minutes else f"{seconds} сек"
+                vip_hint = "" if vip else "\n\n💡 С VIP кулдаун короче в 2 раза"
+                await message.answer(
+                    f"⏳ <b>Кейс на перезарядке</b>\n└─ Ждать: <b>{time_text}</b>{vip_hint}",
+                    parse_mode="HTML",
+                )
+            else:
+                missing = max(0, price - current_balance)
+                await message.answer(
+                    f"😢 <b>Недостаточно msg!</b>\n\n"
+                    f"└─ Нужно: {price:,}\n"
+                    f"└─ У тебя: {current_balance:,}\n"
+                    f"└─ 💡 Не хватает: {missing:,}",
+                    parse_mode="HTML",
+                )
             return
         log_transaction(user.id, user.id, -price, "case")
-        set_case_cooldown(user.id, case_key)
 
     kind, msg_amount, vip_days = _roll_case_item(case_data)
 
@@ -3111,16 +3092,6 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
         await _wedding_case_animation(callback.message, owner_id, couple_info)
         return
 
-    # ─── Кулдаун (только для игровых кейсов) ───
-    if not is_pet_case:
-        ready, cooldown_text = _get_case_cooldown_info(owner_id, case_key)
-        if not ready:
-            await callback.answer(
-                f"⏳ Кейс на перезарядке: {cooldown_text.replace('⏱️ ', '')}",
-                show_alert=True
-            )
-            return
-
     # Легендарный кейс оплачивается только Telegram Stars.
     if case_key == "lcase":
         try:
@@ -3139,27 +3110,27 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
             await callback.answer("❌ Не удалось создать счёт Stars", show_alert=True)
         return
 
-    # ─── Баланс ───
-    balance = get_balance(owner_id)
-    if balance < price:
-        await callback.answer(
-            f"😢 Недостаточно msg! Нужно: {price:,}, у тебя: {balance:,}",
-            show_alert=True
-        )
-        return
-
-    # ─── Атомарно списываем ───
-    spent, balance_after_spend = try_spend_balance(owner_id, price)
-    if not spent:
-        await callback.answer(
-            f"😢 Недостаточно msg! Доступно: {balance_after_spend:,}",
-            show_alert=True,
-        )
+    # ─── Атомарная покупка и фиксация кулдауна ───
+    vip = is_vip_active(owner_id)
+    cooldown_seconds = None if is_pet_case else (
+        case_data["cooldown_vip"] if vip else case_data["cooldown_normal"]
+    )
+    purchased, reason, current_balance, remaining_seconds = claim_case_purchase(
+        owner_id, case_key, price, cooldown_seconds
+    )
+    if not purchased:
+        if reason == "cooldown":
+            minutes = remaining_seconds // 60
+            seconds = remaining_seconds % 60
+            time_text = f"{minutes} мин {seconds} сек" if minutes else f"{seconds} сек"
+            await callback.answer(f"⏳ Кейс на перезарядке: {time_text}", show_alert=True)
+        else:
+            await callback.answer(
+                f"😢 Недостаточно msg! Нужно: {price:,}, доступно: {current_balance:,}",
+                show_alert=True,
+            )
         return
     log_transaction(owner_id, owner_id, -price, "case")
-
-    if not is_pet_case:
-        set_case_cooldown(owner_id, case_key)
 
     await callback.answer()
 
