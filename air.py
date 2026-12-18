@@ -316,6 +316,9 @@ FALLBACK_PHOTO = "AgACAgIAAxkBAAOFayUqsMi5VxpeFSOp862hc45PiE8AAnoiaxuQ4ilJ9gH8Zl
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
+from group_features import install_group_features
+install_group_features(dp, bot)
+
 # Приглашения
 _duel_invites: dict = {}
 _marry_invites: dict = {}
