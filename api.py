@@ -12,11 +12,7 @@ from datetime import datetime, timedelta
 import time
 from contextlib import contextmanager
 
-from aiogram import F
-from aiogram.filters import Command
-from aiogram.types import (
-    Message, LabeledPrice, PreCheckoutQuery,
-)
+from aiogram.types import LabeledPrice
 
 from database import (
     get_user, get_balance, get_user_level, claim_daily, claim_daily_if_available, get_last_daily, set_daily_streak,
@@ -25,7 +21,7 @@ from database import (
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
     get_case_cooldown, set_case_cooldown, get_couple_info, wedding_case_get_cooldown,
     wedding_case_set_cooldown, bank_get, is_hide_balance_active, get_nick,
-    ensure_user, process_star_payment, get_conn, release_conn,
+    get_conn, release_conn,
 )
 
 # =====================================
@@ -47,7 +43,7 @@ def pg():
 # =====================================
 # Игровые команды и обработчики Mini App/Stars регистрируются
 # на одном Dispatcher и используют один экземпляр Bot.
-from air import bot, dp, TOKEN as BOT_TOKEN, DAILY_STREAK_RESET
+from air import bot, TOKEN as BOT_TOKEN, DAILY_STREAK_RESET
 
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1797485751-7971-ayzen.bothost.tech").strip().rstrip("/")
 
@@ -744,179 +740,6 @@ async def handle_buy_stars_link(request):
 # =====================================
 #  ПЛАТЕЖИ (TELEGRAM STARS) — свой токен, свои обработчики
 # =====================================
-
-@dp.pre_checkout_query()
-async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
-    """Проверяет владельца, валюту, сумму и тип счёта до подтверждения оплаты."""
-    try:
-        parts = pre_checkout_query.invoice_payload.split("_")
-        if len(parts) != 3:
-            raise ValueError("Неверный формат payload")
-        action, raw_user_id, raw_value = parts
-        payload_user_id = int(raw_user_id)
-        value = int(raw_value)
-
-        valid = payload_user_id == pre_checkout_query.from_user.id
-        valid = valid and pre_checkout_query.currency == "XTR"
-        if action == "buymsg":
-            valid = valid and value == pre_checkout_query.total_amount
-            valid = valid and get_package_by_stars(value) is not None
-        elif action == "buyvip":
-            valid = valid and 1 <= value <= 365
-            valid = valid and pre_checkout_query.total_amount == 10
-        elif action == "lcase":
-            valid = valid and value == 25
-            valid = valid and pre_checkout_query.total_amount == 25
-        else:
-            valid = False
-
-        if not valid:
-            await pre_checkout_query.answer(
-                ok=False,
-                error_message="Счёт недействителен. Откройте покупку заново.",
-            )
-            return
-        await pre_checkout_query.answer(ok=True)
-        print(f"[PAYMENT] Pre-checkout OK: user={pre_checkout_query.from_user.id}, action={action}")
-    except Exception as e:
-        print(f"[PAYMENT] Ошибка pre-checkout: {e}")
-        try:
-            await pre_checkout_query.answer(
-                ok=False,
-                error_message="Ошибка проверки платежа, попробуйте позже",
-            )
-        except Exception:
-            pass
-
-
-@dp.message(F.successful_payment)
-async def successful_payment_handler(message: Message):
-    """Атомарно фиксирует оплату и выдаёт только соответствующий товар."""
-    user = message.from_user
-    payment = message.successful_payment
-    print(
-        f"[PAYMENT] Успех: user={user.id}, total={payment.total_amount}, "
-        f"currency={payment.currency}, charge={payment.telegram_payment_charge_id}, "
-        f"payload={payment.invoice_payload}"
-    )
-
-    try:
-        parts = payment.invoice_payload.split("_")
-        if len(parts) != 3:
-            raise ValueError("Неверный формат payload")
-        action, raw_user_id, raw_value = parts
-        payload_user_id = int(raw_user_id)
-        value = int(raw_value)
-        if payload_user_id != user.id:
-            raise ValueError("Payload не совпадает с пользователем")
-        if payment.currency != "XTR":
-            raise ValueError("Неверная валюта")
-    except (ValueError, TypeError, AttributeError) as e:
-        print(f"[PAYMENT] Ошибка валидации payload: {e}")
-        await message.answer(
-            "❌ <b>Ошибка проверки платежа.</b> Обратитесь в поддержку: /paysupport",
-            parse_mode="HTML",
-        )
-        return
-
-    ensure_user(user)
-
-    if action == "buymsg":
-        package = get_package_by_stars(value)
-        if package is None or value != payment.total_amount:
-            await message.answer("❌ Сумма или пакет платежа не совпадает. Напишите в поддержку: /paysupport")
-            return
-        msg_amount, bonus = package
-        reward = process_star_payment(
-            user.id, payment.total_amount, payment.telegram_payment_charge_id,
-            payment.provider_payment_charge_id or "", "msg", msg_amount,
-        )
-        if not reward.get("ok"):
-            await message.answer(
-                "⚠️ Этот платёж уже обработан или не удалось начислить покупку. "
-                "Если баланс не изменился, обратитесь в /paysupport."
-            )
-            return
-        bonus_line = f"\n└─ 🎁 Бонус пакета: <b>+{bonus}%</b>" if bonus > 0 else ""
-        await message.answer(
-            f"✅ <b>Платёж получен!</b>\n\n"
-            f"└─ ⭐ Оплачено: <b>{payment.total_amount}</b> Stars\n"
-            f"└─ 🧾 Код платежа: <code>{reward['payment_code']}</code>"
-            f"{bonus_line}\n"
-            f"└─ 💰 Начислено: <b>+{msg_amount:,}</b> msg\n"
-            f"└─ Баланс: <b>{reward['balance']:,}</b> msg\n\n"
-            f"💡 Спасибо за поддержку!",
-            parse_mode="HTML",
-        )
-        return
-
-    if action == "buyvip":
-        days = value
-        if not (1 <= days <= 365) or payment.total_amount != 10:
-            await message.answer("❌ Сумма или срок VIP не совпадает. Напишите в поддержку: /paysupport")
-            return
-        reward = process_star_payment(
-            user.id, payment.total_amount, payment.telegram_payment_charge_id,
-            payment.provider_payment_charge_id or "", "vip", days,
-        )
-        if not reward.get("ok"):
-            await message.answer("⚠️ Этот платёж уже обработан или VIP не удалось активировать. /paysupport")
-            return
-        until_dt = datetime.fromisoformat(reward["vip_until"])
-        await message.answer(
-            f"✅ <b>VIP активирован!</b>\n\n"
-            f"└─ ⭐ Оплачено: <b>{payment.total_amount}</b> Stars\n"
-            f"└─ 👑 VIP на <b>{days} дней</b>\n"
-            f"└─ 📅 До: <b>{until_dt.strftime('%d.%m.%Y %H:%M')}</b>\n\n"
-            f"💡 Спасибо за поддержку!",
-            parse_mode="HTML",
-        )
-        return
-
-    if action == "lcase":
-        if value != 25 or payment.total_amount != 25:
-            await message.answer("❌ Сумма легендарного кейса не совпадает. Напишите в поддержку: /paysupport")
-            return
-        kind, msg_amount, vip_days = _roll_case_item(CASES["lcase"])
-        reward_type = "lcase_msg" if kind == "msg" else "lcase_vip"
-        reward_value = msg_amount if kind == "msg" else vip_days
-        reward = process_star_payment(
-            user.id, payment.total_amount, payment.telegram_payment_charge_id,
-            payment.provider_payment_charge_id or "", reward_type, reward_value,
-        )
-        if not reward.get("ok"):
-            await message.answer("⚠️ Платёж уже обработан или награду не удалось выдать. Обратитесь в /paysupport.")
-            return
-        if kind == "msg":
-            prize_text = f"💰 Выигрыш: <b>+{msg_amount:,} msg</b>"
-        else:
-            until_dt = datetime.fromisoformat(reward["vip_until"])
-            prize_text = f"👑 Выигрыш: <b>VIP на {vip_days} дней</b>\n└─ До: {until_dt.strftime('%d.%m.%Y %H:%M')}"
-        await message.answer(
-            f"🎉 <b>Легендарный кейс открыт!</b>\n\n{prize_text}\n\n"
-            f"Спасибо за покупку!",
-            parse_mode="HTML",
-        )
-        return
-
-    print(f"[PAYMENT] Неизвестный тип счёта: {action}")
-    await message.answer(
-        "⚠️ Платёж получен, но товар не распознан. Обратитесь в поддержку: /paysupport",
-        parse_mode="HTML",
-    )
-
-
-@dp.message(Command("paysupport"))
-async def cmd_paysupport(message: Message):
-    await message.answer(
-        "💬 <b>Поддержка по платежам</b>\n\n"
-        "Если платёж прошёл, но msg не начислились — напишите:\n"
-        "└─ t.me/AntonVodka\n\n"
-        "При обращении укажите:\n"
-        "└─ ID платежа (из чека Telegram)\n"
-        "└─ Дату и сумму",
-        parse_mode="HTML"
-    )
 
 async def index_handler(request):
     file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'index.html')
