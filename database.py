@@ -2386,6 +2386,45 @@ def set_case_cooldown(user_id: int, case_type: str):
     release_conn(conn)
 
 
+def claim_case_cooldown_if_available(user_id: int, case_type: str, cooldown_seconds: int) -> bool:
+    """Атомарно резервирует кулдаун кейса, в том числе для платёжных счетов."""
+    if cooldown_seconds < 0:
+        return False
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute(
+            "SELECT last_open FROM case_cooldowns WHERE user_id = %s AND case_type = %s",
+            (user_id, case_type),
+        )
+        row = cur.fetchone()
+        now = datetime.now()
+        if row and row[0]:
+            try:
+                last_open = datetime.fromisoformat(row[0])
+                if now - last_open < timedelta(seconds=cooldown_seconds):
+                    conn.rollback()
+                    return False
+            except (TypeError, ValueError):
+                pass
+
+        cur.execute(
+            "INSERT INTO case_cooldowns (user_id, case_type, last_open) "
+            "VALUES (%s, %s, %s) "
+            "ON CONFLICT (user_id, case_type) DO UPDATE SET last_open = EXCLUDED.last_open",
+            (user_id, case_type, now.isoformat()),
+        )
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] claim_case_cooldown_if_available error: {e}")
+        return False
+    finally:
+        release_conn(conn)
+
+
 def clear_case_cooldown(user_id: int, case_type: str):
     conn = get_conn()
     cur = conn.cursor()
