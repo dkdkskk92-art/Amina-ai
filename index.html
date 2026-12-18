@@ -265,6 +265,19 @@
         </div>
     </div>
 
+    <div id="screen-rules" class="app-container" style="display: none;">
+        <div class="card" style="text-align:center;">
+            <button class="btn" style="margin-bottom:12px;" onclick="closeRules()">← Назад</button>
+            <h2 style="margin:0;">📜 Правила</h2>
+            <p style="color:var(--text-muted);font-size:13px;">Правила бота и группы</p>
+            <div style="display:flex;gap:8px;">
+                <button class="theme-btn active" id="tab-bot" onclick="switchRules('bot')">🤖 Бот</button>
+                <button class="theme-btn" id="tab-group" onclick="switchRules('group')">💬 Группа</button>
+            </div>
+        </div>
+        <div class="card" id="rules-list"></div>
+    </div>
+
     <div id="modal" class="modal-overlay">
         <div class="modal-content"><h3 id="modal-title" style="margin-top:0;">Крутим...</h3><div id="modal-body" class="case-grid"></div><p id="modal-desc" style="font-weight: 600;"></p><button id="modal-btn" class="btn" style="display:none; margin-top: 10px;" onclick="closeModal()">ОК</button></div>
     </div>
@@ -281,6 +294,13 @@
         const tg = window.Telegram.WebApp;
         tg.ready(); tg.expand();
         const API_URL = window.location.origin;
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, char => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;',
+                '"': '&quot;', "'": '&#39;'
+            })[char]);
+        }
 
         // ─── ЛОГИКА ТЕМЫ ───
         function applyTheme(theme) {
@@ -344,6 +364,30 @@
             currentTabIndex = newIndex;
         }
 
+        let rulesReturnTabIndex = 0;
+        let rulesOpen = false;
+
+        function openRules() {
+            if (rulesOpen) return;
+            rulesReturnTabIndex = currentTabIndex;
+            document.getElementById(`screen-${tabs[currentTabIndex]}`).style.display = 'none';
+            document.getElementById('screen-rules').style.display = 'flex';
+            document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+            rulesOpen = true;
+            switchRules('bot');
+        }
+
+        function closeRules() {
+            if (!rulesOpen) return;
+            document.getElementById('screen-rules').style.display = 'none';
+            document.getElementById(`screen-${tabs[rulesReturnTabIndex]}`).style.display = 'flex';
+            document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+            const navButton = document.getElementById(`nav-${tabs[rulesReturnTabIndex]}`);
+            if (navButton) navButton.classList.add('active');
+            currentTabIndex = rulesReturnTabIndex;
+            rulesOpen = false;
+        }
+
         // ─── ОБРАБОТЧИК СВАЙПОВ ───
         let touchStartX = 0;
         let touchStartY = 0;
@@ -374,6 +418,7 @@
         }, { passive: true });
 
         function handleSwipe() {
+            if (rulesOpen) return;
             const swipeThreshold = 60;
             const diffX = touchStartX - touchEndX;
             const diffY = touchStartY - touchEndY;
@@ -421,8 +466,9 @@
         }
 
         function renderProfile(data) {
-            const initial = data.name.charAt(0).toUpperCase();
-            let avatarContent = data.avatar_url ? `<img src="${data.avatar_url}">` : `<span>${initial}</span>`;
+            const safeName = escapeHtml(data.name || 'Игрок');
+            const initial = escapeHtml((data.name || 'Игрок').charAt(0).toUpperCase());
+            let avatarContent = data.avatar_url ? `<img src="${escapeHtml(data.avatar_url)}">` : `<span>${initial}</span>`;
             let avatarClass = data.vip ? 'avatar vip-glow' : 'avatar';
             let vipLine = data.vip ? `<div class="status-badge" style="background:#FFD700; color:#000;">👑 VIP: ${data.vip_days} дн.</div>` : '';
             
@@ -435,7 +481,7 @@
             }
             let regLine = `<div style="font-size:12px; color:var(--text-muted); margin-top:2px;">📅 Регистрация: ${regDate}</div>`;
 
-            let marriageHtml = data.spouse ? `<div class="status-badge" style="margin-top:4px;">💍 В браке с ${data.spouse}</div>` : `<div class="status-badge" style="margin-top:4px;">💔 Свободен(на)</div>`;
+            let marriageHtml = data.spouse ? `<div class="status-badge" style="margin-top:4px;">💍 В браке с ${escapeHtml(data.spouse)}</div>` : `<div class="status-badge" style="margin-top:4px;">💔 Свободен(на)</div>`;
 
             let wheelHtml = '';
             if (data.daily_available) {
@@ -459,14 +505,14 @@
                 `;
             }
 
-            let rulesBtn = `<button class="btn" id="btn-rules" style="margin-top: 10px; background: #8B7D73;" onclick="switchTab('rules', this)">📜 Правила бота и группы</button>`;
+            let rulesBtn = `<button class="btn" id="btn-rules" style="margin-top: 10px; background: #8B7D73;" onclick="openRules()">📜 Правила бота и группы</button>`;
 
             document.getElementById('screen-profile').innerHTML = `
                 <div class="card profile-header">
                     <div class="${avatarClass}">${avatarContent}</div>
                     <div class="user-info">
-                        <h2>${data.name}</h2>
-                        <div class="level">Уровень ${data.level}: ${data.level_title}</div>
+                        <h2>${safeName}</h2>
+                        <div class="level">Уровень ${escapeHtml(data.level)}: ${escapeHtml(data.level_title)}</div>
                         <div>${idLine} ${vipLine}</div>
                         <div>${marriageHtml}</div>
                         ${regLine}
@@ -524,8 +570,8 @@
 
                 let html = '';
                 data.forEach(item => {
-                    let name = item.name || 'Игрок';
-                    let av = item.avatar ? `<img src="${item.avatar}">` : name.charAt(0).toUpperCase();
+                    let name = escapeHtml(item.name || 'Игрок');
+                    let av = item.avatar ? `<img src="${escapeHtml(item.avatar)}">` : name.charAt(0).toUpperCase();
                     let avatarClass = item.vip ? 'top-avatar vip-glow' : 'top-avatar';
                     let medal = item.place === 1 ? '🥇' : item.place === 2 ? '🥈' : item.place === 3 ? '🥉' : item.place;
                     let c_id = item.custom_id || 0;
