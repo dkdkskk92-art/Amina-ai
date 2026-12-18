@@ -10632,9 +10632,13 @@ async def cb_duel_invite(callback: CallbackQuery):
             debited_opponent = False
             try:
                 duel_id = duel_create(challenger_id, opponent_id, bet)
-                add_balance(challenger_id, -bet)
+                spent_challenger, _ = try_spend_balance(challenger_id, bet)
+                if not spent_challenger:
+                    raise RuntimeError("У вызывающего игрока изменился баланс")
                 debited_challenger = True
-                add_balance(opponent_id, -bet)
+                spent_opponent, _ = try_spend_balance(opponent_id, bet)
+                if not spent_opponent:
+                    raise RuntimeError("У приглашённого игрока изменился баланс")
                 debited_opponent = True
 
                 duel_update(
