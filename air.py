@@ -7845,13 +7845,6 @@ async def cmd_daily(message: Message):
     if is_bonus_day:
         final_phrase = "🔥 Амина в восторге — 7 дней подряд! Ты лучший!"
 
-    # ─── Следующая сумма ───
-    next_amount = DAILY_AMOUNT if not vip else DAILY_VIP_AMOUNT
-    bonus_amount = 2500 if not vip else 5000
-
-    # ─── До 7-го дня ───
-    days_left = 7 - display_streak
-
     # ─── Прогресс-бар streak ───
     filled = min(display_streak, 7)
     streak_bar = "▰" * filled + "▱" * (7 - filled)
@@ -7873,15 +7866,7 @@ async def cmd_daily(message: Message):
         f"└─ Завтра колесо снова будет доступно через 24 часа."
     )
 
-    if not is_bonus_day:
-        if days_left <= 2:
-            final_text += (
-                f"\n└─ 🔥 Через <b>{days_left}</b> дн. — <b>+{bonus_amount:,} msg</b> 🎉"
-            )
-        else:
-            final_text += (
-                f"\n└─ На 7-й день: <b>+{bonus_amount:,} msg</b> 🎉"
-            )
+
 
     _daily_notified.discard(user.id)
     final_text += (
