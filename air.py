@@ -13493,7 +13493,15 @@ async def cmd_channel(message: Message):
 # =====================================
 #  CATCH-ALL
 # =====================================
-@dp.message()
+async def _not_group_feature_command(message: Message) -> bool:
+    """Пропускает команды статистики в дочерний router group_features."""
+    if not message.text:
+        return True
+    command = message.text.split(maxsplit=1)[0].split("@", 1)[0].lower()
+    return command not in {"/statgroup", "/topgroups"}
+
+
+@dp.message(_not_group_feature_command)
 async def catch_all_messages(message: Message):
     # 1. Проверка на команды (если хендлер забыт, пишем в лог)
     if message.text and message.text.startswith("/"):
