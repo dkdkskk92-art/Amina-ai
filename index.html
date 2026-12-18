@@ -8,29 +8,31 @@
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
     <style>
         :root {
-            /* Светлая тема */
-            --text-main: #1C1C1E;
-            --text-muted: #636366;
-            --card-bg: rgba(255, 255, 255, 0.4); 
-            --card-border: rgba(255, 255, 255, 0.6);
-            --accent: #8A2BE2; 
-            --accent-hover: #6A1CB2;
+            /* Новогодняя тема «Морозное утро» */
+            --text-main: #183044;
+            --text-muted: #587184;
+            --card-bg: rgba(247, 252, 255, 0.62);
+            --card-border: rgba(205, 231, 246, 0.82);
+            --accent: #5BADD4;
+            --accent-hover: #368DBA;
             --bg-image: url('/api/bg?theme=light');
-            --shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
-            --nav-bg: rgba(255, 255, 255, 0.5);
+            --shadow: 0 8px 32px rgba(61, 126, 164, 0.18);
+            --nav-bg: rgba(239, 249, 255, 0.72);
+            --vip-glow: rgba(105, 207, 255, 0.88);
         }
 
         body[data-theme="dark"] {
-            /* Тёмная тема */
-            --text-main: #FFFFFF;
-            --text-muted: #EBEBF5;
-            --card-bg: rgba(30, 30, 40, 0.4); 
-            --card-border: rgba(255, 255, 255, 0.15);
-            --accent: #00FFFF; 
-            --accent-hover: #00CCCC;
+            /* Новогодняя тема «Новогодняя ночь» */
+            --text-main: #F4F8F3;
+            --text-muted: #C6D8CC;
+            --card-bg: rgba(12, 39, 31, 0.68);
+            --card-border: rgba(194, 164, 91, 0.32);
+            --accent: #D8B86A;
+            --accent-hover: #B99648;
             --bg-image: url('/api/bg?theme=dark');
-            --shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-            --nav-bg: rgba(30, 30, 40, 0.6);
+            --shadow: 0 8px 32px rgba(0, 0, 0, 0.48);
+            --nav-bg: rgba(8, 34, 27, 0.82);
+            --vip-glow: rgba(231, 190, 91, 0.9);
         }
 
         body {
@@ -81,6 +83,33 @@
             flex-shrink: 0; overflow: hidden;
         }
         .avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .avatar.vip-glow, .top-avatar.vip-glow {
+            border-color: var(--vip-glow);
+            box-shadow: 0 0 8px var(--vip-glow), 0 0 18px var(--vip-glow), 0 0 30px color-mix(in srgb, var(--vip-glow) 42%, transparent);
+            animation: vipPulse 2.8s ease-in-out infinite;
+        }
+        .top-avatar.vip-glow { border: 2px solid var(--vip-glow); }
+        @keyframes vipPulse {
+            0%, 100% { filter: brightness(1); }
+            50% { filter: brightness(1.16); }
+        }
+        body::after {
+            content: "❄";
+            position: fixed; top: -35px; left: 8%;
+            color: rgba(255,255,255,0.42); font-size: 24px;
+            pointer-events: none; z-index: 0;
+            text-shadow: 18vw 22vh 0 rgba(255,255,255,0.35), 43vw 8vh 0 rgba(255,255,255,0.28), 68vw 28vh 0 rgba(255,255,255,0.3), 88vw 12vh 0 rgba(255,255,255,0.24);
+            animation: snowDrift 18s linear infinite;
+        }
+        @keyframes snowDrift {
+            from { transform: translateY(-10px) rotate(0deg); }
+            to { transform: translateY(110vh) rotate(180deg); }
+        }
+        body[data-theme="dark"]::after {
+            content: "✦";
+            color: rgba(226, 194, 118, 0.48);
+            text-shadow: 18vw 22vh 0 rgba(226,194,118,0.34), 43vw 8vh 0 rgba(226,194,118,0.28), 68vw 28vh 0 rgba(226,194,118,0.3), 88vw 12vh 0 rgba(226,194,118,0.24);
+        }
         .user-info { text-align: right; flex-grow: 1; margin-left: 15px; }
         .user-info h2 { margin: 0 0 4px 0; font-size: 24px; font-weight: 800; line-height: 1.2; }
         .level { font-size: 14px; color: var(--text-muted); font-weight: 600; margin-bottom: 8px; }
@@ -259,11 +288,11 @@
             const btn = document.getElementById('theme-btn-settings');
             if (theme === 'light') {
                 body.setAttribute('data-theme', 'light');
-                btn.innerText = '☀️ Светлая';
+                btn.innerText = '❄️ Морозное утро';
                 localStorage.setItem('theme', 'light');
             } else {
                 body.setAttribute('data-theme', 'dark');
-                btn.innerText = '🌙 Тёмная';
+                btn.innerText = '🎄 Новогодняя ночь';
                 localStorage.setItem('theme', 'dark');
             }
         }
@@ -394,6 +423,7 @@
         function renderProfile(data) {
             const initial = data.name.charAt(0).toUpperCase();
             let avatarContent = data.avatar_url ? `<img src="${data.avatar_url}">` : `<span>${initial}</span>`;
+            let avatarClass = data.vip ? 'avatar vip-glow' : 'avatar';
             let vipLine = data.vip ? `<div class="status-badge" style="background:#FFD700; color:#000;">👑 VIP: ${data.vip_days} дн.</div>` : '';
             
             let idLine = `<div class="status-badge">ID: ${data.custom_id}</div>`;
@@ -433,7 +463,7 @@
 
             document.getElementById('screen-profile').innerHTML = `
                 <div class="card profile-header">
-                    <div class="avatar">${avatarContent}</div>
+                    <div class="${avatarClass}">${avatarContent}</div>
                     <div class="user-info">
                         <h2>${data.name}</h2>
                         <div class="level">Уровень ${data.level}: ${data.level_title}</div>
@@ -496,13 +526,14 @@
                 data.forEach(item => {
                     let name = item.name || 'Игрок';
                     let av = item.avatar ? `<img src="${item.avatar}">` : name.charAt(0).toUpperCase();
+                    let avatarClass = item.vip ? 'top-avatar vip-glow' : 'top-avatar';
                     let medal = item.place === 1 ? '🥇' : item.place === 2 ? '🥈' : item.place === 3 ? '🥉' : item.place;
                     let c_id = item.custom_id || 0;
                     let bal = item.balance || 0;
                     
                     html += `<div class="top-item">
                         <div class="top-place">${medal}</div>
-                        <div class="top-avatar">${av}</div>
+                        <div class="${avatarClass}">${av}</div>
                         <div style="flex-grow:1; font-weight: 600;">${name} <span style="font-size:12px; color:var(--text-muted);">(ID: ${c_id})</span></div>
                         <div style="font-weight: 800; color: var(--accent);">${bal.toLocaleString()}</div>
                     </div>`;
