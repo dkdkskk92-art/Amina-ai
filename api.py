@@ -538,7 +538,7 @@ async def handle_get_top(request):
                 if not data1 or not data2: continue
                 name1, cid1 = fmt_name(data1)
                 name2, _ = fmt_name(data2)
-                display = f"{name1} 💍 {name2} (ID: {cid1})"
+                display = f"{name1} 💍 {name2}"
                 hide1 = is_hide_balance_active(u1); hide2 = is_hide_balance_active(u2)
                 balance_text = f"{balance:,}" if not (hide1 or hide2) else "▒▒▒▒▒"
                 items.append({"balance": balance, "display": display, "display_balance": balance_text, "uid_for_avatar": u1, "custom_id": cid1, "user_id": u1, "vip": is_vip_active(u1) or is_vip_active(u2)})
@@ -550,7 +550,7 @@ async def handle_get_top(request):
                 name, cid = fmt_name(data)
                 hide = is_hide_balance_active(uid)
                 balance_text = f"{balance:,}" if not hide else "▒▒▒▒▒"
-                items.append({"balance": balance, "display": f"{name} (ID: {cid})", "display_balance": balance_text, "uid_for_avatar": uid, "custom_id": cid, "user_id": uid, "vip": is_vip_active(uid)})
+                items.append({"balance": balance, "display": name, "display_balance": balance_text, "uid_for_avatar": uid, "custom_id": cid, "user_id": uid, "vip": is_vip_active(uid)})
             except: continue
         items.sort(key=lambda x: x["balance"], reverse=True)
         top = items[:10]
