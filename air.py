@@ -27,7 +27,7 @@ from database import (
     BANK_MAX_BALANCE_NORMAL,
     BANK_MAX_BALANCE_VIP, 
     BOT_TREASURY_ID, treasury_get_balance, treasury_ensure,
-wedding_case_get_cooldown, wedding_case_set_cooldown,
+wedding_case_get_cooldown, wedding_case_set_cooldown, wedding_case_claim_if_available,
 gift_to_couple, get_top_couples, get_couple_rank, get_couple_info,
     title_is_taken,
     reset_get_targets, reset_apply_target, reset_get_user_balance,
@@ -3068,23 +3068,23 @@ async def cb_case_buy(callback: CallbackQuery):
             )
             return
 
-        # Кулдаун
-        last_case = wedding_case_get_cooldown(owner_id)
-        if last_case:
-            try:
-                last_dt = datetime.fromisoformat(last_case)
-                elapsed = datetime.now() - last_dt
-                if elapsed < timedelta(hours=24):
-                    remaining = timedelta(hours=24) - elapsed
-                    h = remaining.seconds // 3600
-                    m = (remaining.seconds % 3600) // 60
+        # Атомарно резервируем кейс для всей пары: второй супруг не сможет открыть его параллельно.
+        if not wedding_case_claim_if_available(owner_id, cooldown_hours=24):
+            last_case = wedding_case_get_cooldown(owner_id)
+            if last_case:
+                try:
+                    remaining = timedelta(hours=24) - (datetime.now() - datetime.fromisoformat(last_case))
+                    h = max(0, int(remaining.total_seconds() // 3600))
+                    m = max(0, int((remaining.total_seconds() % 3600) // 60))
                     await callback.answer(
                         f"⏳ Свадебный кейс на перезарядке: {h}ч {m}м",
                         show_alert=True
                     )
                     return
-            except ValueError:
-                pass
+                except ValueError:
+                    pass
+            await callback.answer("❌ Не удалось зарезервировать свадебный кейс. Попробуй позже.", show_alert=True)
+            return
 
         await callback.answer("💍 Крутим…")
         await _wedding_case_animation(callback.message, owner_id, couple_info)
@@ -3342,8 +3342,7 @@ async def _wedding_case_animation(edit_target, user_id: int, couple_info: dict):
             f"👑 VIP на <b>{days} дней</b> каждому\n"
         )
 
-    # Ставим кулдаун
-    wedding_case_set_cooldown(user_id)
+    # Кулдаун атомарно зарезервирован до анимации в cb_case_buy.
 
     # Кнопка возврата в /cases
     kb = InlineKeyboardMarkup(inline_keyboard=[
