@@ -912,6 +912,8 @@ def buy_vip(user_id: int, weeks: int) -> tuple:
     conn = get_conn()
     cur = conn.cursor()
     try:
+        # Сериализуем одновременные покупки: нельзя потерять добавленные дни VIP.
+        cur.execute("BEGIN IMMEDIATE")
 
         # Получаем текущий vip_until
         cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
