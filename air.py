@@ -2191,6 +2191,68 @@ async def cmd_rep(message: Message):
     )
 
 
+@dp.callback_query(F.data.startswith("rep_plus_") | F.data.startswith("rep_minus_"))
+async def cb_rep_vote(callback: CallbackQuery):
+    """Применяет голос за репутацию только от автора команды /rep."""
+    parts = (callback.data or "").split("_")
+    if len(parts) != 4 or parts[1] not in ("plus", "minus"):
+        await callback.answer("⚠️ Ошибка данных", show_alert=True)
+        return
+
+    try:
+        actor_id = int(parts[2])
+        target_id = int(parts[3])
+    except ValueError:
+        await callback.answer("⚠️ Ошибка данных", show_alert=True)
+        return
+
+    if callback.from_user.id != actor_id:
+        await callback.answer("❌ Эта кнопка не для тебя", show_alert=True)
+        return
+    if actor_id == target_id:
+        await callback.answer("❌ Нельзя менять репутацию самому себе", show_alert=True)
+        return
+
+    lock = get_user_lock(actor_id)
+    async with lock:
+        last = get_last_rep(actor_id)
+        if last:
+            try:
+                elapsed = datetime.now() - datetime.fromisoformat(last)
+                if elapsed < REP_COOLDOWN:
+                    remaining = REP_COOLDOWN - elapsed
+                    hours = int(remaining.total_seconds() // 3600)
+                    minutes = int((remaining.total_seconds() % 3600) // 60)
+                    await callback.answer(
+                        f"⏳ Повторно можно через {hours} ч {minutes} мин",
+                        show_alert=True
+                    )
+                    return
+            except (TypeError, ValueError):
+                pass
+
+        ensure_user_by_id(target_id)
+        amount = 1 if parts[1] == "plus" else -1
+        new_rep = change_reputation(target_id, amount)
+        set_last_rep(actor_id)
+
+    sign = "+1" if amount > 0 else "−1"
+    try:
+        await callback.message.edit_text(
+            f"⭐ <b>Репутация изменена</b>\\n\\n"
+            f"└─ Пользователь: <code>{target_id}</code>\\n"
+            f"└─ Изменение: <b>{sign}</b>\\n"
+            f"└─ Теперь: <b>{new_rep}</b>",
+            parse_mode="HTML",
+            reply_markup=None
+        )
+    except Exception:
+        pass
+    await callback.answer("✅ Голос учтён")
+
+
+
+
 # =====================================
 #  ВСПОМОГАТЕЛЬНОЕ
 # =====================================
@@ -7762,6 +7824,54 @@ async def cmd_daily(message: Message):
             f"└─ Получено: <b>+{amount:,}</b> msg"
         )
 
+
+# Быстрые переходы с экрана ежедневной награды.
+@dp.callback_query(F.data == "daily_casino")
+async def cb_daily_casino(callback: CallbackQuery):
+    ensure_user(callback.from_user)
+    await callback.message.answer(
+        "🎰 <b>Казино</b>\\n\\n"
+        "Чтобы сыграть, отправь команду со ставкой:\\n"
+        "└─ <code>/casino 100</code>\\n\\n"
+        "Укажи вместо 100 любую желаемую ставку.",
+        parse_mode="HTML"
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "daily_case")
+async def cb_daily_case(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    ensure_user(callback.from_user)
+    text, kb = _build_cases_page(user_id, 0)
+    await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "daily_profile")
+async def cb_daily_profile(callback: CallbackQuery):
+    user_id = callback.from_user.id
+    ensure_user(callback.from_user)
+    text, kb = _build_profile_page(user_id, user_id, 0)
+    if text is None:
+        await callback.answer("❌ Профиль не найден", show_alert=True)
+        return
+
+    vip = is_vip_active(user_id)
+    photo_id = await _get_avatar_photo(user_id, user_id, vip)
+    if photo_id:
+        try:
+            await callback.message.answer_photo(
+                photo=photo_id, caption=text, parse_mode="HTML", reply_markup=kb
+            )
+        except Exception:
+            await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+    else:
+        await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer()
+
+
+
 # =====================================
 #  КОНСТАНТЫ /nick
 # =====================================
@@ -10321,6 +10431,119 @@ async def cmd_duel(message: Message):
         parse_mode="HTML",
         reply_markup=kb
     )
+
+
+@dp.callback_query(lambda c: c.data and (c.data.startswith("duel_yes_") or c.data.startswith("duel_no_")))
+async def cb_duel_invite(callback: CallbackQuery):
+    data = callback.data or ""
+    is_accept = data.startswith("duel_yes_")
+    invite_id = data.split("_", 2)[2] if len(data.split("_", 2)) == 3 else ""
+    invite = _duel_invites.get(invite_id)
+
+    if not invite:
+        await callback.answer("⚠️ Приглашение уже недействительно", show_alert=True)
+        return
+
+    user_id = callback.from_user.id
+    if user_id != invite["opponent_id"]:
+        await callback.answer("❌ Ответить на вызов может только приглашённый игрок", show_alert=True)
+        return
+
+    if time.monotonic() - invite["created_at"] > DUEL_TIMEOUT:
+        _duel_invites.pop(invite_id, None)
+        try:
+            await callback.message.edit_text("⏰ <b>Время ответа истекло</b>", parse_mode="HTML", reply_markup=None)
+        except Exception:
+            pass
+        await callback.answer("⏰ Приглашение истекло", show_alert=True)
+        return
+
+    if not is_accept:
+        _duel_invites.pop(invite_id, None)
+        try:
+            await callback.message.edit_text(
+                f"❌ <b>{html.escape(callback.from_user.full_name)}</b> отклонил вызов на дуэль",
+                parse_mode="HTML",
+                reply_markup=None
+            )
+        except Exception:
+            pass
+        await callback.answer("Вызов отклонён")
+        return
+
+    challenger_id = invite["challenger_id"]
+    opponent_id = invite["opponent_id"]
+    bet = int(invite["bet"])
+
+    if get_spouse(challenger_id) == opponent_id:
+        _duel_invites.pop(invite_id, None)
+        await callback.answer("❌ Супруги используют общий баланс — дуэль между ними невозможна", show_alert=True)
+        return
+
+    # Блокируем обоих участников в одном порядке, чтобы не было двойного старта.
+    first_id, second_id = sorted((challenger_id, opponent_id))
+    first_lock = get_user_lock(first_id)
+    second_lock = get_user_lock(second_id)
+    async with first_lock:
+        async with second_lock:
+            if get_user_duel(challenger_id) or get_user_duel(opponent_id):
+                _duel_invites.pop(invite_id, None)
+                await callback.answer("⚠️ Один из игроков уже участвует в дуэли", show_alert=True)
+                return
+
+            challenger_balance = get_balance(challenger_id)
+            opponent_balance = get_balance(opponent_id)
+            if challenger_balance < bet or opponent_balance < bet:
+                _duel_invites.pop(invite_id, None)
+                await callback.answer("❌ У одного из игроков больше недостаточно msg для ставки", show_alert=True)
+                try:
+                    await callback.message.edit_text(
+                        "❌ <b>Дуэль не началась</b>\\nОдин из игроков больше не располагает нужной суммой.",
+                        parse_mode="HTML",
+                        reply_markup=None
+                    )
+                except Exception:
+                    pass
+                return
+
+            duel_id = None
+            debited_challenger = False
+            debited_opponent = False
+            try:
+                duel_id = duel_create(challenger_id, opponent_id, bet)
+                add_balance(challenger_id, -bet)
+                debited_challenger = True
+                add_balance(opponent_id, -bet)
+                debited_opponent = True
+
+                duel_update(
+                    duel_id,
+                    status="active",
+                    hp1=3,
+                    hp2=3,
+                    am1=4,
+                    am2=4,
+                    turn=0,
+                    message_id=callback.message.message_id,
+                    chat_id=callback.message.chat.id
+                )
+            except Exception as e:
+                print(f"[DUEL] Не удалось начать дуэль: {e}")
+                if debited_opponent:
+                    add_balance(opponent_id, bet)
+                if debited_challenger:
+                    add_balance(challenger_id, bet)
+                if duel_id is not None:
+                    duel_delete(duel_id)
+                await callback.answer("❌ Не удалось начать дуэль. Ставки возвращены.", show_alert=True)
+                return
+
+            _duel_invites.pop(invite_id, None)
+
+    await callback.answer("⚔️ Дуэль началась!")
+    await _render_duel(callback.message.chat.id, duel_id, edit=True)
+
+
 
 
 @dp.callback_query(lambda c: c.data.startswith("duel_move_"))
