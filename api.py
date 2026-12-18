@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from aiogram.types import LabeledPrice
 
 from database import (
-    get_user, get_balance, get_user_level, claim_daily, claim_daily_if_available, get_last_daily, set_daily_streak,
+    get_user, get_balance, get_user_level, claim_daily, claim_daily_if_available, get_last_daily, set_daily_streak, claim_daily_wheel, is_account_deleted,
     add_balance, try_spend_balance, is_vip_active, init_db, treasury_ensure, get_user_rank,
     get_spouse, get_reputation, get_daily_streak, get_top, give_vip_days,
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
@@ -384,7 +384,7 @@ async def handle_get_profile(request):
     if user_row[4]:
         try:
             until = datetime.fromisoformat(user_row[4])
-            if until > datetime.now(): vip_days = (until - datetime.now()).days
+            if until > datetime.now(): vip_days = max(1, (int((until - datetime.now()).total_seconds()) + 86399) // 86400)
         except ValueError: pass
     spouse_id = get_spouse(user_id)
     spouse_name = None
@@ -463,19 +463,15 @@ async def handle_spin_wheel(request):
                 chosen = prize
                 break
 
-    # Одна общая атомарная отметка для /daily и Mini App.
-    if not claim_daily_if_available(user_id, 0, cooldown_hours=24):
+    # Кулдаун, серия и выдача приза фиксируются одной транзакцией.
+    if not claim_daily_wheel(user_id, chosen["type"], chosen["value"], new_streak, cooldown_hours=24):
         return web.json_response({"error": "Ежедневная награда уже получена"}, status=400)
-    set_daily_streak(user_id, new_streak)
 
     if chosen["type"] == "msg":
-        add_balance(user_id, chosen["value"])
-        log_transaction(user_id, user_id, chosen["value"], "daily_wheel_streak" if is_bonus_day else "daily_wheel")
         msg = f"💰 Выигрыш: +{chosen['value']:,} msg"
         if is_bonus_day:
             msg = f"🔥 Бонус за 7 дней подряд: +{chosen['value']:,} msg"
     elif chosen["type"] == "vip":
-        give_vip_days(user_id, chosen["value"])
         msg = f"👑 Выигрыш: VIP на {chosen['value']} дн."
     else:
         msg = "💨 Увы, сегодня пусто."
@@ -764,6 +760,8 @@ async def serialize_user_requests(request, handler):
     if not user_data:
         return await handler(request)
     user_id = user_data["id"]
+    if is_account_deleted(user_id):
+        return web.json_response({"error": "Аккаунт удалён без возможности восстановления"}, status=410)
     lock = _api_user_locks.setdefault(user_id, asyncio.Lock())
     async with lock:
         return await handler(request)
