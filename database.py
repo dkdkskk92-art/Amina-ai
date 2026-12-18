@@ -157,6 +157,12 @@ def init_db():
         )
     """)
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS deleted_accounts (
+            user_id BIGINT PRIMARY KEY,
+            deleted_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS bans (
             id           BIGSERIAL PRIMARY KEY,
             user_id      BIGINT,
@@ -464,6 +470,10 @@ def ensure_user(user) -> dict:
         cur = conn.cursor()
         # Блокируем конкурирующие регистрации до чтения MAX(custom_id).
         cur.execute("BEGIN IMMEDIATE")
+        cur.execute("SELECT 1 FROM deleted_accounts WHERE user_id = %s", (user.id,))
+        if cur.fetchone():
+            conn.rollback()
+            return None
         cur.execute("SELECT user_id FROM users WHERE user_id = %s", (user.id,))
         exists = cur.fetchone()
 
@@ -1280,6 +1290,59 @@ def claim_daily(user_id: int, amount: int):
 
     return get_balance(user_id)
 
+
+def claim_daily_wheel(user_id: int, prize_type: str, value: int, streak: int, cooldown_hours: int = 24) -> bool:
+    """Атомарно фиксирует кулдаун, серию и ежедневный приз."""
+    if prize_type not in ("msg", "vip", "empty") or value < 0:
+        return False
+    now = datetime.now()
+    cutoff = (now - timedelta(hours=cooldown_hours)).isoformat()
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute("UPDATE users SET last_daily = %s, daily_streak = %s WHERE user_id = %s AND (last_daily IS NULL OR last_daily <= %s)", (now.isoformat(), streak, user_id, cutoff))
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False
+        if prize_type == "msg" and value:
+            cur.execute("UPDATE marriages SET balance = balance + %s WHERE user1_id = %s OR user2_id = %s", (value, user_id, user_id))
+            if cur.rowcount == 0:
+                cur.execute("UPDATE users SET msg_count = msg_count + %s WHERE user_id = %s", (value, user_id))
+            cur.execute("INSERT INTO transactions (from_id, to_id, amount, kind, created_at) VALUES (%s, %s, %s, %s, %s)", (user_id, user_id, value, "daily_wheel", now.isoformat()))
+        elif prize_type == "vip" and value:
+            cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
+            row = cur.fetchone()
+            if not row:
+                conn.rollback()
+                return False
+            base = now
+            if row[0]:
+                try:
+                    until = datetime.fromisoformat(row[0])
+                    if until > now:
+                        base = until
+                except ValueError:
+                    pass
+            cur.execute("UPDATE users SET vip_until = %s WHERE user_id = %s", ((base + timedelta(days=value)).isoformat(), user_id))
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] claim_daily_wheel error: {e}")
+        return False
+    finally:
+        release_conn(conn)
+
+
+def is_account_deleted(user_id: int) -> bool:
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM deleted_accounts WHERE user_id = %s", (user_id,))
+        return cur.fetchone() is not None
+    finally:
+        release_conn(conn)
 
 def get_daily_streak(user_id: int) -> int:
     conn = get_conn()
@@ -3588,7 +3651,8 @@ def delete_account(user_id: int) -> bool:
             (user_id,)
         )
 
-        # 9) Сама запись users — в самом конце
+        # 9) Фиксируем запрет повторной регистрации и удаляем профиль в одной транзакции.
+        cur.execute("INSERT OR IGNORE INTO deleted_accounts (user_id, deleted_at) VALUES (%s, %s)", (user_id, datetime.now().isoformat()))
         cur.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
 
         conn.commit()

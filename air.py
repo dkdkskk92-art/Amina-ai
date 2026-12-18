@@ -76,7 +76,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     init_db, ensure_user, get_user, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily, claim_daily_if_available,
-    get_daily_streak, set_daily_streak,
+    get_daily_streak, set_daily_streak, claim_daily_wheel, is_account_deleted,
     get_top, get_top_bank, get_user_rank, get_history,
     calc_level, get_user_level,
     add_ban, get_active_ban, remove_ban, list_bans,
@@ -3969,6 +3969,9 @@ CHANNEL_URL = "https://t.me/updatesAmina"
 async def cmd_start(message: Message):
     log_cmd("🚀 /start", message)
     user = message.from_user
+    if is_account_deleted(user.id):
+        await message.answer("⛔ Этот аккаунт удалён без возможности восстановления.")
+        return
     ensure_user(user)
     balance = get_balance(user.id)
 
@@ -7691,6 +7694,9 @@ async def cmd_ball(message: Message):
 async def cmd_daily(message: Message):
     log_cmd("🎁 /daily", message)
     user = message.from_user
+    if is_account_deleted(user.id):
+        await message.answer("⛔ Этот аккаунт удалён без возможности восстановления.")
+        return
     ensure_user(user)
 
     lock = get_user_lock(user.id)
@@ -7722,14 +7728,29 @@ async def cmd_daily(message: Message):
 
         new_streak = current_streak + 1
         vip = is_vip_active(user.id)
-
-        if new_streak >= 7:
-            amount = 2500 if not vip else 5000
-            is_bonus_day = True
+        is_bonus_day = new_streak >= 7
+        if is_bonus_day:
+            chosen = {"type": "msg", "value": 5000 if vip else 2500, "label": "Бонус за 7 дней подряд", "emoji": "🔥"}
             new_streak = 0
         else:
-            amount = DAILY_AMOUNT if not vip else DAILY_VIP_AMOUNT
-            is_bonus_day = False
+            prizes = [
+                {"type": "msg", "value": 500, "chance": 30, "label": "500 msg", "emoji": "💰"},
+                {"type": "msg", "value": 1000, "chance": 25, "label": "1000 msg", "emoji": "💰"},
+                {"type": "msg", "value": 2500, "chance": 15, "label": "2500 msg", "emoji": "💰"},
+                {"type": "msg", "value": 5000, "chance": 5, "label": "5000 msg", "emoji": "💰"},
+                {"type": "vip", "value": 1, "chance": 15, "label": "VIP 1 день", "emoji": "👑"},
+                {"type": "vip", "value": 3, "chance": 5, "label": "VIP 3 дня", "emoji": "👑"},
+                {"type": "empty", "value": 0, "chance": 5, "label": "Пусто", "emoji": "💨"}
+            ]
+            roll = random.uniform(0, 100)
+            acc = 0
+            chosen = prizes[-1]
+            for prize in prizes:
+                acc += prize["chance"]
+                if roll <= acc:
+                    chosen = prize
+                    break
+        amount = chosen["value"] if chosen["type"] == "msg" else 0
 
     # ─── Анимация: Амина заряжает подарок ───
 
@@ -7795,14 +7816,13 @@ async def cmd_daily(message: Message):
     # ─── Атомарное начисление бонуса ───
     # Повторно проверяем кулдаун после анимации: колесо и /daily
     # используют одну DB-защиту, поэтому параллельный запрос не выдаст награду дважды.
-    if not claim_daily_if_available(user.id, amount, cooldown_hours=24):
+    if not claim_daily_wheel(user.id, chosen["type"], chosen["value"], new_streak, cooldown_hours=24):
         await message.answer(
             "⏳ <b>Ежедневная награда уже получена.</b> Попробуй снова через 24 часа.",
             parse_mode="HTML"
         )
         return
     new_balance = get_balance(user.id)
-    set_daily_streak(user.id, new_streak)
 
     # ─── Streak для отображения ───
     if is_bonus_day:
@@ -7828,36 +7848,28 @@ async def cmd_daily(message: Message):
     if is_bonus_day:
         final_phrase = "🔥 Амина в восторге — 7 дней подряд! Ты лучший!"
 
-    # ─── Следующая сумма ───
-    next_amount = DAILY_AMOUNT if not vip else DAILY_VIP_AMOUNT
-    bonus_amount = 2500 if not vip else 5000
-
-    # ─── До 7-го дня ───
-    days_left = 7 - display_streak
-
     # ─── Прогресс-бар streak ───
     filled = min(display_streak, 7)
     streak_bar = "▰" * filled + "▱" * (7 - filled)
 
     # ─── Сборка финального текста ───
+    if chosen["type"] == "msg":
+        prize_text = f"💰 <b>+{amount:,}</b> msg"
+    elif chosen["type"] == "vip":
+        prize_text = f"👑 <b>VIP на {chosen['value']} дн.</b>"
+    else:
+        prize_text = "💨 <b>Сегодня без приза. Повезёт завтра!</b>"
+
     final_text = (
         f"🎉 <b>Подарок открыт!</b>{vip_mark}\n\n"
-        f"💰 <b>+{amount:,}</b> msg\n\n"
+        f"{prize_text}\n\n"
         f"💕 <i>{final_phrase}</i>\n\n"
         f"{streak_note}\n"
         f"{streak_bar} {display_streak}/7\n\n"
-        f"└─ Завтра: +{next_amount:,} msg"
+        f"└─ Завтра колесо снова будет доступно через 24 часа."
     )
 
-    if not is_bonus_day:
-        if days_left <= 2:
-            final_text += (
-                f"\n└─ 🔥 Через <b>{days_left}</b> дн. — <b>+{bonus_amount:,} msg</b> 🎉"
-            )
-        else:
-            final_text += (
-                f"\n└─ На 7-й день: <b>+{bonus_amount:,} msg</b> 🎉"
-            )
+
 
     _daily_notified.discard(user.id)
     final_text += (
@@ -7897,7 +7909,7 @@ async def cmd_daily(message: Message):
         await log_to_channel(
             f"🎁 <b>Streak 7/7!</b>\n"
             f"└─ Юзер: {user.full_name} (<code>{user.id}</code>)\n"
-            f"└─ Получено: <b>+{amount:,}</b> msg"
+            f"└─ Получено: <b>{prize_text}</b>"
         )
 
 
