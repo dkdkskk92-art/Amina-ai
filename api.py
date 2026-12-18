@@ -19,7 +19,7 @@ from aiogram.types import (
 )
 
 from database import (
-    get_user, get_balance, get_user_level, claim_daily, claim_daily_if_available, get_last_daily,
+    get_user, get_balance, get_user_level, claim_daily, claim_daily_if_available, get_last_daily, set_daily_streak,
     add_balance, is_vip_active, init_db, treasury_ensure, get_user_rank,
     get_spouse, get_reputation, get_daily_streak, get_top, give_vip_days,
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
@@ -47,7 +47,7 @@ def pg():
 # =====================================
 # Игровые команды и обработчики Mini App/Stars регистрируются
 # на одном Dispatcher и используют один экземпляр Bot.
-from air import bot, dp, TOKEN as BOT_TOKEN
+from air import bot, dp, TOKEN as BOT_TOKEN, DAILY_STREAK_RESET
 
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1797485751-7971-ayzen.bothost.tech").strip().rstrip("/")
 
@@ -417,45 +417,80 @@ async def handle_get_profile(request):
 async def handle_spin_wheel(request):
     init_data = request.headers.get('X-Telegram-Init-Data')
     user_data = validate_init_data(init_data) if init_data else None
-    if not user_data: return web.json_response({"error": "Auth error"}, status=403)
+    if not user_data:
+        return web.json_response({"error": "Auth error"}, status=403)
     user_id = user_data['id']
+
     last_daily = get_last_daily(user_id)
+    current_streak = get_daily_streak(user_id)
     if last_daily:
         try:
             last_dt = datetime.fromisoformat(last_daily)
-            if datetime.now() - last_dt < timedelta(hours=24):
+            elapsed = datetime.now() - last_dt
+            if elapsed < timedelta(hours=24):
                 return web.json_response({"error": "Колесо уже крутили сегодня"}, status=400)
-        except ValueError: pass
-    prizes = [
-        {"type": "msg", "value": 500, "chance": 30, "label": "500 msg", "emoji": "💰"},
-        {"type": "msg", "value": 1000, "chance": 25, "label": "1000 msg", "emoji": "💰"},
-        {"type": "msg", "value": 2500, "chance": 15, "label": "2500 msg", "emoji": "💰"},
-        {"type": "msg", "value": 5000, "chance": 5, "label": "5000 msg", "emoji": "💰"},
-        {"type": "vip", "value": 1, "chance": 15, "label": "VIP 1 день", "emoji": "👑"},
-        {"type": "vip", "value": 3, "chance": 5, "label": "VIP 3 дня", "emoji": "👑"},
-        {"type": "empty", "value": 0, "chance": 5, "label": "Пусто", "emoji": "💨"}
-    ]
-    roll = random.uniform(0, 100)
-    acc = 0
-    chosen = prizes[-1]
-    for p in prizes:
-        acc += p["chance"]
-        if roll <= acc:
-            chosen = p
-            break
-    # Атомарно фиксируем ежедневное получение до выдачи приза.
+            if elapsed > DAILY_STREAK_RESET:
+                current_streak = 0
+        except ValueError:
+            current_streak = 0
+
+    new_streak = current_streak + 1
+    vip = is_vip_active(user_id)
+    is_bonus_day = new_streak >= 7
+
+    if is_bonus_day:
+        bonus_amount = 5000 if vip else 2500
+        chosen = {
+            "type": "msg",
+            "value": bonus_amount,
+            "chance": 100,
+            "label": "Бонус за 7 дней подряд",
+            "emoji": "🔥",
+        }
+        new_streak = 0
+    else:
+        prizes = [
+            {"type": "msg", "value": 500, "chance": 30, "label": "500 msg", "emoji": "💰"},
+            {"type": "msg", "value": 1000, "chance": 25, "label": "1000 msg", "emoji": "💰"},
+            {"type": "msg", "value": 2500, "chance": 15, "label": "2500 msg", "emoji": "💰"},
+            {"type": "msg", "value": 5000, "chance": 5, "label": "5000 msg", "emoji": "💰"},
+            {"type": "vip", "value": 1, "chance": 15, "label": "VIP 1 день", "emoji": "👑"},
+            {"type": "vip", "value": 3, "chance": 5, "label": "VIP 3 дня", "emoji": "👑"},
+            {"type": "empty", "value": 0, "chance": 5, "label": "Пусто", "emoji": "💨"}
+        ]
+        roll = random.uniform(0, 100)
+        acc = 0
+        chosen = prizes[-1]
+        for prize in prizes:
+            acc += prize["chance"]
+            if roll <= acc:
+                chosen = prize
+                break
+
+    # Одна общая атомарная отметка для /daily и Mini App.
     if not claim_daily_if_available(user_id, 0, cooldown_hours=24):
-        return web.json_response({"error": "Колесо уже крутили сегодня"}, status=400)
+        return web.json_response({"error": "Ежедневная награда уже получена"}, status=400)
+    set_daily_streak(user_id, new_streak)
+
     if chosen["type"] == "msg":
         add_balance(user_id, chosen["value"])
-        log_transaction(user_id, user_id, chosen["value"], "daily_wheel")
+        log_transaction(user_id, user_id, chosen["value"], "daily_wheel_streak" if is_bonus_day else "daily_wheel")
         msg = f"💰 Выигрыш: +{chosen['value']:,} msg"
+        if is_bonus_day:
+            msg = f"🔥 Бонус за 7 дней подряд: +{chosen['value']:,} msg"
     elif chosen["type"] == "vip":
         give_vip_days(user_id, chosen["value"])
         msg = f"👑 Выигрыш: VIP на {chosen['value']} дн."
     else:
         msg = "💨 Увы, сегодня пусто."
-    return web.json_response({"success": True, "prize": chosen, "msg": msg, "new_balance": get_balance(user_id)})
+
+    return web.json_response({
+        "success": True,
+        "prize": chosen,
+        "msg": msg,
+        "new_balance": get_balance(user_id),
+        "streak": 7 if is_bonus_day else new_streak,
+    })
 
 async def handle_get_top(request):
     try:
