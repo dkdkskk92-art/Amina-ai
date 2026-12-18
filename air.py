@@ -2578,6 +2578,12 @@ async def _open_case_animation(message, case_key, kind, msg_amount, vip_days, vi
         await message.answer(result_text, parse_mode="HTML", reply_markup=kb)
 
 async def _handle_case_open(message: Message, case_key: str):
+    """Сериализует команды открытия кейсов одного игрока."""
+    async with get_user_lock(message.from_user.id):
+        await _handle_case_open_locked(message, case_key)
+
+
+async def _handle_case_open_locked(message: Message, case_key: str):
     log_cmd(f"🎁 /{case_key}", message)
     user = message.from_user
     ensure_user(user)
@@ -3017,6 +3023,21 @@ async def cb_cases_noop(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("case_buy_"))
 async def cb_case_buy(callback: CallbackQuery):
+    """Сериализует повторные нажатия на покупку кейса одним игроком."""
+    parts = (callback.data or "").split("_")
+    if len(parts) != 4:
+        await callback.answer("⚠️ Ошибка данных", show_alert=True)
+        return
+    try:
+        owner_id = int(parts[2])
+    except ValueError:
+        await callback.answer("⚠️ Ошибка данных", show_alert=True)
+        return
+    async with get_user_lock(owner_id):
+        await _cb_case_buy_locked(callback)
+
+
+async def _cb_case_buy_locked(callback: CallbackQuery):
     parts = callback.data.split("_")
     # case_buy_{user_id}_{case_key}
     if len(parts) != 4:
