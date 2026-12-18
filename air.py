@@ -319,6 +319,18 @@ dp = Dispatcher()
 _duel_invites: dict = {}
 _marry_invites: dict = {}
 _ttt_invites: dict = {}
+_duel_locks: dict[int, asyncio.Lock] = {}
+
+
+def get_duel_lock(duel_id: int) -> asyncio.Lock:
+    """Один lock на дуэль: защита ходов, расчёта раунда и таймаута от гонок."""
+    lock = _duel_locks.get(duel_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _duel_locks[duel_id] = lock
+    return lock
+
+
 # Тень — юзер не получает ответы от бота 1 час
 _shadow_users: dict[int, float] = {}
 SHADOW_DURATION = 3600  # 1 час
@@ -575,51 +587,50 @@ def get_user_lock(user_id: int) -> asyncio.Lock:
     return _user_locks[user_id]
 
 async def _duel_watchdog():
-    """Раз в 30 секунд проверяет брошенные дуэли."""
+    """Раз в 30 секунд проверяет брошенные дуэли без гонки с ходами игроков."""
     while True:
         await asyncio.sleep(30)
         try:
-            # 1) Активные дуэли старше DUEL_TIMEOUT — возврат ставок обоим
             stale = get_stale_duels(DUEL_TIMEOUT)
             for did in stale:
-                duel = duel_get(did)
-                if not duel:
-                    continue
+                async with get_duel_lock(did):
+                    duel = duel_get(did)
+                    if not duel or duel[4] != "active":
+                        continue
 
-                (did_, ch_id, op_id, bet, status, hp1, hp2, am1, am2,
-                 turn, msg_id, chat_id, *_rest) = duel
+                    (_, ch_id, op_id, bet, status, hp1, hp2, am1, am2,
+                     turn, msg_id, chat_id, *_rest) = duel
+                    add_balance(ch_id, bet)
+                    add_balance(op_id, bet)
+                    log_transaction(ch_id, op_id, bet, "duel_timeout")
 
-                # Возвращаем ставки
-                add_balance(ch_id, bet)
-                add_balance(op_id, bet)
-                log_transaction(ch_id, op_id, bet, "duel_timeout")
+                    text = (
+                        f"⏰ <b>Дуэль прервана по таймауту</b>\n\n"
+                        f"└─ Ставки возвращены: по {bet} msg\n"
+                        f"└─ Играйте внимательнее!"
+                    )
+                    if msg_id and chat_id:
+                        try:
+                            await bot.edit_message_text(
+                                chat_id=chat_id, message_id=msg_id,
+                                text=text, parse_mode="HTML", reply_markup=None
+                            )
+                        except Exception:
+                            pass
+                    duel_delete(did)
+                    _duel_locks.pop(did, None)
 
-                text = (
-                    f"⏰ <b>Дуэль прервана по таймауту</b>\n\n"
-                    f"└─ Ставки возвращены: по {bet} msg\n"
-                    f"└─ Играйте внимательнее!"
-                )
-
-                if msg_id and chat_id:
-                    try:
-                        await bot.edit_message_text(
-                            chat_id=chat_id, message_id=msg_id,
-                            text=text, parse_mode="HTML", reply_markup=None
-                        )
-                    except Exception:
-                        pass
-
-                duel_delete(did)
-
-            # 2) Pending-дуэли старше DUEL_TIMEOUT — просто удалить
             old_pending = get_pending_duels_older_than(DUEL_TIMEOUT)
             for did in old_pending:
-                duel = duel_get(did)
-                if duel:
-                    duel_delete(did)
+                async with get_duel_lock(did):
+                    duel = duel_get(did)
+                    if duel and duel[4] == "pending":
+                        duel_delete(did)
+                    _duel_locks.pop(did, None)
 
         except Exception as e:
             print(f"[DUEL-WATCHDOG] Ошибка: {e}")
+
 
 # =====================================
 #  ПРОВЕРКА ДОСТУПА
@@ -10596,6 +10607,22 @@ async def cb_duel_invite(callback: CallbackQuery):
 
 @dp.callback_query(lambda c: c.data.startswith("duel_move_"))
 async def cb_duel_move(callback: CallbackQuery):
+    """Сериализует все ходы и расчёты одного матча."""
+    parts = (callback.data or "").split("_", 3)
+    if len(parts) != 4:
+        await callback.answer("⚠️ Ошибка данных", show_alert=True)
+        return
+    try:
+        duel_id = int(parts[2])
+    except ValueError:
+        await callback.answer("⚠️ Ошибка данных", show_alert=True)
+        return
+
+    async with get_duel_lock(duel_id):
+        await _cb_duel_move_locked(callback)
+
+
+async def _cb_duel_move_locked(callback: CallbackQuery):
     data = callback.data
     user_id = callback.from_user.id
 
