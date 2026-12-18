@@ -683,7 +683,7 @@ async def handle_buy_vip(request):
         data = await request.json()
         weeks = int(data.get('weeks', 0))
     except: return web.json_response({"error": "Invalid data"}, status=400)
-    if weeks <= 0: return web.json_response({"error": "Неверное количество недель"}, status=400)
+    if weeks not in (1, 2, 3): return web.json_response({"error": "Доступны пакеты VIP на 1, 2 или 3 недели"}, status=400)
     ok, info = buy_vip(user_id, weeks)
     if not ok: return web.json_response({"error": info}, status=400)
     return web.json_response({"success": True, "new_balance": get_balance(user_id)})
