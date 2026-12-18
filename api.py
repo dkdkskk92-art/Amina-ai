@@ -547,7 +547,17 @@ async def handle_get_top(request):
         for i, item in enumerate(top, 1):
             try: av_url = await get_avatar_url(item["uid_for_avatar"])
             except: av_url = None
-            result.append({"place": i, "name": item["display"], "balance": int(item["balance"]), "avatar": av_url or "", "custom_id": item["custom_id"], "user_id": item["user_id"], "vip": item["vip"]})
+            hidden_balance = item["display_balance"] == "▒▒▒▒▒"
+            result.append({
+                "place": i,
+                "name": item["display"],
+                "balance": None if hidden_balance else int(item["balance"]),
+                "display_balance": item["display_balance"],
+                "avatar": av_url or "",
+                "custom_id": item["custom_id"],
+                "user_id": item["user_id"],
+                "vip": item["vip"],
+            })
         return web.json_response(result)
     except Exception as e:
         import traceback
