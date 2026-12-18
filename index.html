@@ -575,13 +575,13 @@
                     let avatarClass = item.vip ? 'top-avatar vip-glow' : 'top-avatar';
                     let medal = item.place === 1 ? '🥇' : item.place === 2 ? '🥈' : item.place === 3 ? '🥉' : item.place;
                     let c_id = item.custom_id || 0;
-                    let bal = item.balance || 0;
+                    let bal = item.display_balance ?? (item.balance ?? 0).toLocaleString();
                     
                     html += `<div class="top-item">
                         <div class="top-place">${medal}</div>
                         <div class="${avatarClass}">${av}</div>
                         <div style="flex-grow:1; font-weight: 600;">${name} <span style="font-size:12px; color:var(--text-muted);">(ID: ${c_id})</span></div>
-                        <div style="font-weight: 800; color: var(--accent);">${bal.toLocaleString()}</div>
+                        <div style="font-weight: 800; color: var(--accent);">${escapeHtml(bal)}</div>
                     </div>`;
                 });
                 container.innerHTML = html;
