@@ -1005,6 +1005,7 @@ def give_vip(user_id: int, weeks: int):
     cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
     row = cur.fetchone()
     if not row:
+        conn.rollback()
         release_conn(conn)
         return None
 
@@ -1033,9 +1034,10 @@ def give_vip(user_id: int, weeks: int):
 
 
 def give_vip_days(user_id: int, days: int):
-    """Выдаёт VIP на N дней."""
+    """Выдаёт VIP на N дней с защитой от параллельного начисления."""
     conn = get_conn()
     cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
     cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
     row = cur.fetchone()
     if not row:
