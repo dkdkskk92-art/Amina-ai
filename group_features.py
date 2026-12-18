@@ -384,10 +384,14 @@ async def _message_links(message: Message):
             continue
         if entity.type == "text_link" and entity.url:
             found.append(entity.url)
-        elif entity.type == "url":
-            found.append(source[entity.offset:entity.offset + entity.length])
-        elif entity.type == "mention":
-            found.append(source[entity.offset:entity.offset + entity.length])
+        elif entity.type in ("url", "mention"):
+            # Telegram offsets are UTF-16 code units, not Python character indexes.
+            encoded = source.encode("utf-16-le")
+            piece = encoded[entity.offset * 2:(entity.offset + entity.length) * 2]
+            try:
+                found.append(piece.decode("utf-16-le"))
+            except UnicodeDecodeError:
+                continue
     return list(dict.fromkeys(found))
 
 class GroupMessageMiddleware(BaseMiddleware):
