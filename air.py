@@ -11608,6 +11608,10 @@ async def cmd_warn(message: Message):
         )
         return
 
+    safe_target_name = html.escape(target_name)
+    safe_reason = html.escape(reason)
+    safe_actor_name = html.escape(message.from_user.full_name)
+
     if target_id == actor_id:
         await message.answer("❌ Нельзя предупредить себя")
         return
@@ -11619,12 +11623,12 @@ async def cmd_warn(message: Message):
     # пользователю с более высоким рангом. Главный владелец и сам модератор
     # по-прежнему защищены отдельными проверками выше.
     if get_active_ban(target_id):
-        await message.answer(f"⚠️ <b>{target_name} уже забанен</b>\n└─ Сначала /unban", parse_mode="HTML")
+        await message.answer(f"⚠️ <b>{safe_target_name} уже забанен</b>\n└─ Сначала /unban", parse_mode="HTML")
         return
 
     current_count = get_warn_count(target_id)
     if current_count >= WARN_LIMIT:
-        await message.answer(f"⚠️ <b>{target_name} уже имеет {WARN_LIMIT} warn</b>\n└─ Проверь /warnlist", parse_mode="HTML")
+        await message.answer(f"⚠️ <b>{safe_target_name} уже имеет {WARN_LIMIT} warn</b>\n└─ Проверь /warnlist", parse_mode="HTML")
         return
 
     add_warn(target_id, reason, actor_id)
@@ -11632,8 +11636,8 @@ async def cmd_warn(message: Message):
 
     await message.answer(
         f"⚠️ <b>Предупреждение выдано</b>\n"
-        f"└─ Кому: {target_name} ({target_id})\n"
-        f"└─ Причина: {reason}\n"
+        f"└─ Кому: {safe_target_name} ({target_id})\n"
+        f"└─ Причина: {safe_reason}\n"
         f"└─ Всего warn: {new_count}/{WARN_LIMIT}",
         parse_mode="HTML"
     )
@@ -11642,7 +11646,7 @@ async def cmd_warn(message: Message):
         await bot.send_message(
             target_id,
             f"⚠️ <b>Тебе выдано предупреждение ({new_count}/{WARN_LIMIT})</b>\n\n"
-            f"└─ Причина: {reason}\n\n"
+            f"└─ Причина: {safe_reason}\n\n"
             f"💡 {WARN_LIMIT} предупреждения = бан на {WARN_BAN_DAYS} дней"
         )
     except Exception:
@@ -11650,9 +11654,9 @@ async def cmd_warn(message: Message):
 
     await log_to_channel(
         f"⚠️ <b>Варн</b>\n"
-        f"└─ Кому: {target_name} (<code>{target_id}</code>)\n"
-        f"└─ Кем: {message.from_user.full_name} (<code>{actor_id}</code>)\n"
-        f"└─ Причина: {reason}\n"
+        f"└─ Кому: {safe_target_name} (<code>{target_id}</code>)\n"
+        f"└─ Кем: {safe_actor_name} (<code>{actor_id}</code>)\n"
+        f"└─ Причина: {safe_reason}\n"
         f"└─ Всего: {new_count}/{WARN_LIMIT}"
     )
 
@@ -11675,14 +11679,14 @@ async def cmd_warn(message: Message):
 
         await message.answer(
             f"🚫 <b>Авто-бан сработал!</b>\n"
-            f"└─ {target_name} забанен на {WARN_BAN_DAYS} дней\n"
+            f"└─ {safe_target_name} забанен на {WARN_BAN_DAYS} дней\n"
             f"└─ Warn сброшены",
             parse_mode="HTML"
         )
 
         await log_to_channel(
             f"🚫 <b>Авто-бан</b>\n"
-            f"└─ Кому: {target_name} (<code>{target_id}</code>)\n"
+            f"└─ Кому: {safe_target_name} (<code>{target_id}</code>)\n"
             f"└─ Причина: {WARN_LIMIT} варнов\n"
             f"└─ Срок: {WARN_BAN_DAYS} дней"
         )
