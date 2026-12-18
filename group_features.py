@@ -417,6 +417,7 @@ async def _message_links(message: Message):
     return list(dict.fromkeys(found))
 
 class GroupMessageMiddleware(BaseMiddleware):
+    """Собирает статистику сообщений в группах без автоматической модерации ссылок."""
     def __init__(self, bot: Bot):
         self.bot = bot
 
@@ -429,29 +430,7 @@ class GroupMessageMiddleware(BaseMiddleware):
         except Exception as e:
             print(f"[GROUP-STATS] Ошибка записи сообщения: {e}")
         return await handler(event, data)
-                member = await self.bot.get_chat_member(event.chat.id, event.from_user.id)
-                if member.status in ("creator", "administrator"):
-                    return await handler(event, data)
-                bad_link = False
-                for link in links:
-                    if not await _resolve_link_to_user(self.bot, link):
-                        bad_link = True
-                        break
-                if bad_link:
-                    try:
-                        await event.delete()
-                    except Exception as delete_error:
-                        print(f"[ANTI-LINK] Не удалось удалить сообщение {event.message_id}: {delete_error}")
-                    until = datetime.now(timezone.utc) + timedelta(days=BAN_DAYS)
-                    try:
-                        await self.bot.ban_chat_member(event.chat.id, event.from_user.id, until_date=until)
-                        print(f"[ANTI-LINK] Пользователь {event.from_user.id} заблокирован в {event.chat.id} на {BAN_DAYS} дней")
-                    except Exception as ban_error:
-                        print(f"[ANTI-LINK] Не удалось заблокировать {event.from_user.id}: {ban_error}")
-                    return
-            except Exception as e:
-                print(f"[ANTI-LINK] Ошибка обработки сообщения {event.message_id}: {e}")
-        return await handler(event, data)
+
 
 async def _on_my_chat_member(event: ChatMemberUpdated, bot: Bot):
     chat = event.chat
