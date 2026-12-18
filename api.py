@@ -19,7 +19,7 @@ from database import (
     add_balance, try_spend_balance, is_vip_active, init_db, treasury_ensure, get_user_rank,
     get_spouse, get_reputation, get_daily_streak, get_top, give_vip_days,
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
-    get_case_cooldown, set_case_cooldown, get_couple_info, wedding_case_get_cooldown,
+    get_case_cooldown, set_case_cooldown, claim_case_purchase, get_couple_info, wedding_case_get_cooldown,
     wedding_case_set_cooldown, wedding_case_claim_if_available, bank_get, is_hide_balance_active, get_nick,
     get_conn, release_conn,
 )
@@ -626,20 +626,15 @@ async def handle_open_case(request):
             give_vip_days(couple_info["user2_id"], prize["vip_days"])
             res_text = f"👑 VIP на {prize['vip_days']} дней каждому!"
         return web.json_response({"success": True, "result_text": f"{prize['phrase']}\n{res_text}", "new_balance": get_balance(user_id)})
-    last_open = get_case_cooldown(user_id, case_key)
-    if last_open:
-        try:
-            last_dt = datetime.fromisoformat(last_open)
-            cd_sec = case_data["cooldown_vip"] if is_vip else case_data["cooldown_normal"]
-            if datetime.now() - last_dt < timedelta(seconds=cd_sec): return web.json_response({"error": "⏳ Кейс на перезарядке"}, status=400)
-        except: pass
-    balance = get_balance(user_id)
-    if balance < price: return web.json_response({"error": f"😢 Недостаточно msg! Нужно: {price}"}, status=400)
-    spent, balance_after_spend = try_spend_balance(user_id, price)
-    if not spent:
-        return web.json_response({"error": f"😢 Баланс изменился. Доступно: {balance_after_spend} msg"}, status=400)
+    cooldown_seconds = case_data["cooldown_vip"] if is_vip else case_data["cooldown_normal"]
+    purchased, reason, current_balance, remaining_seconds = claim_case_purchase(
+        user_id, case_key, price, cooldown_seconds
+    )
+    if not purchased:
+        if reason == "cooldown":
+            return web.json_response({"error": "⏳ Кейс на перезарядке"}, status=400)
+        return web.json_response({"error": f"😢 Недостаточно msg! Нужно: {price}, доступно: {current_balance}"}, status=400)
     log_transaction(user_id, user_id, -price, "case")
-    set_case_cooldown(user_id, case_key)
     kind, msg_amount, vip_days = _roll_case_item(case_data)
     if kind == "vip":
         give_vip_days(user_id, vip_days)
