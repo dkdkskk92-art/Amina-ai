@@ -257,7 +257,11 @@ async def cb_groups(callback: CallbackQuery, bot: Bot):
             await callback.answer("Ошибка страницы", show_alert=True)
             return
         groups = _tracked_groups()
-        await callback.message.edit_reply_markup(reply_markup=_groups_keyboard(page, groups))
+        await callback.message.edit_text(
+            f"👥 <b>Группы бота</b> · {len(groups)}",
+            parse_mode="HTML",
+            reply_markup=_groups_keyboard(page, groups),
+        )
         await callback.answer()
         return
     if data.startswith("groups_open:"):
@@ -410,10 +414,16 @@ class GroupMessageMiddleware(BaseMiddleware):
                         bad_link = True
                         break
                 if bad_link:
-                    await event.delete()
+                    try:
+                        await event.delete()
+                    except Exception as delete_error:
+                        print(f"[ANTI-LINK] Не удалось удалить сообщение {event.message_id}: {delete_error}")
                     until = datetime.now(timezone.utc) + timedelta(days=BAN_DAYS)
-                    await self.bot.ban_chat_member(event.chat.id, event.from_user.id, until_date=until)
-                    print(f"[ANTI-LINK] Пользователь {event.from_user.id} заблокирован в {event.chat.id} на {BAN_DAYS} дней")
+                    try:
+                        await self.bot.ban_chat_member(event.chat.id, event.from_user.id, until_date=until)
+                        print(f"[ANTI-LINK] Пользователь {event.from_user.id} заблокирован в {event.chat.id} на {BAN_DAYS} дней")
+                    except Exception as ban_error:
+                        print(f"[ANTI-LINK] Не удалось заблокировать {event.from_user.id}: {ban_error}")
                     return
             except Exception as e:
                 print(f"[ANTI-LINK] Ошибка обработки сообщения {event.message_id}: {e}")
