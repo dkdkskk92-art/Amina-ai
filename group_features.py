@@ -16,7 +16,6 @@ from database import get_conn, release_conn
 OWNER_ID = 7564741700
 MODERATION_CHAT_ID = -1004470245410
 TZ = ZoneInfo("Asia/Krasnoyarsk")
-BAN_DAYS = 7
 router = Router(name="group_features")
 URL_RE = re.compile(r"(?i)(?:https?://|www\.)[^\s<>]+|(?:t\.me|telegram\.me)/[^\s<>]+|@[A-Za-z0-9_]{5,32}")
 USERNAME_RE = re.compile(r"^@?([A-Za-z0-9_]{5,32})$")
@@ -429,11 +428,7 @@ class GroupMessageMiddleware(BaseMiddleware):
             _record_message(event)
         except Exception as e:
             print(f"[GROUP-STATS] Ошибка записи сообщения: {e}")
-        if event.chat.id == MODERATION_CHAT_ID and event.from_user and not event.from_user.is_bot:
-            try:
-                links = await _message_links(event)
-                if not links:
-                    return await handler(event, data)
+        return await handler(event, data)
                 member = await self.bot.get_chat_member(event.chat.id, event.from_user.id)
                 if member.status in ("creator", "administrator"):
                     return await handler(event, data)
@@ -482,4 +477,4 @@ def install_group_features(dp, bot):
     dp.include_router(router)
     dp.message.outer_middleware(GroupMessageMiddleware(bot))
     dp.my_chat_member.register(_on_my_chat_member)
-    print("[STARTUP] Статистика групп и анти-ссылки подключены")
+    print("[STARTUP] Статистика групп подключена")
