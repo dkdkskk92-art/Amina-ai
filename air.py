@@ -6283,7 +6283,7 @@ async def cb_couple_main(callback: CallbackQuery):
     await callback.answer()
 
 
-@dp.callback_query(F.data.startswith("couple_divorce_"))
+@dp.callback_query(F.data.startswith("couple_divorce_") & ~F.data.startswith("couple_divorce_yes_") & ~F.data.startswith("couple_divorce_no_"))
 async def cb_couple_divorce(callback: CallbackQuery):
     try:
         viewer_id = int(callback.data.replace("couple_divorce_", ""))
@@ -8960,7 +8960,7 @@ def _bank_add_kb(user_id: int, current_bank: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-@dp.callback_query(F.data.startswith("bank_add_") & ~F.data.startswith("bank_add_do_"))
+@dp.callback_query(F.data.startswith("bank_add_") & ~F.data.startswith("bank_add_do_") & ~F.data.startswith("bank_add_confirm_") & ~F.data.startswith("bank_add_cancel_"))
 async def cb_bank_add(callback: CallbackQuery):
     parts = callback.data.split("_")
     # bank_add_{user_id}
