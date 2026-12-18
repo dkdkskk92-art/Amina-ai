@@ -2239,9 +2239,9 @@ async def cb_rep_vote(callback: CallbackQuery):
     sign = "+1" if amount > 0 else "−1"
     try:
         await callback.message.edit_text(
-            f"⭐ <b>Репутация изменена</b>\\n\\n"
-            f"└─ Пользователь: <code>{target_id}</code>\\n"
-            f"└─ Изменение: <b>{sign}</b>\\n"
+            f"⭐ <b>Репутация изменена</b>\n\n"
+            f"└─ Пользователь: <code>{target_id}</code>\n"
+            f"└─ Изменение: <b>{sign}</b>\n"
             f"└─ Теперь: <b>{new_rep}</b>",
             parse_mode="HTML",
             reply_markup=None
@@ -7830,9 +7830,9 @@ async def cmd_daily(message: Message):
 async def cb_daily_casino(callback: CallbackQuery):
     ensure_user(callback.from_user)
     await callback.message.answer(
-        "🎰 <b>Казино</b>\\n\\n"
-        "Чтобы сыграть, отправь команду со ставкой:\\n"
-        "└─ <code>/casino 100</code>\\n\\n"
+        "🎰 <b>Казино</b>\n\n"
+        "Чтобы сыграть, отправь команду со ставкой:\n"
+        "└─ <code>/casino 100</code>\n\n"
         "Укажи вместо 100 любую желаемую ставку.",
         parse_mode="HTML"
     )
@@ -10498,7 +10498,7 @@ async def cb_duel_invite(callback: CallbackQuery):
                 await callback.answer("❌ У одного из игроков больше недостаточно msg для ставки", show_alert=True)
                 try:
                     await callback.message.edit_text(
-                        "❌ <b>Дуэль не началась</b>\\nОдин из игроков больше не располагает нужной суммой.",
+                        "❌ <b>Дуэль не началась</b>\nОдин из игроков больше не располагает нужной суммой.",
                         parse_mode="HTML",
                         reply_markup=None
                     )
