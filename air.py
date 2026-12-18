@@ -2117,7 +2117,7 @@ async def cmd_promolist(message: Message):
 
     await message.answer("\n".join(lines), parse_mode="HTML")
 
-REP_COOLDOWN = timedelta(hours=24)
+REP_COOLDOWN = timedelta(hours=2)
 
 
 @dp.message(Command("rep"))
@@ -10458,8 +10458,14 @@ async def cb_duel_invite(callback: CallbackQuery):
         await callback.answer("⏰ Приглашение истекло", show_alert=True)
         return
 
+    # Одноразово забираем приглашение: принять и отклонить его одновременно нельзя.
+    claimed_invite = _duel_invites.pop(invite_id, None)
+    if not claimed_invite:
+        await callback.answer("⚠️ На это приглашение уже ответили", show_alert=True)
+        return
+    invite = claimed_invite
+
     if not is_accept:
-        _duel_invites.pop(invite_id, None)
         try:
             await callback.message.edit_text(
                 f"❌ <b>{html.escape(callback.from_user.full_name)}</b> отклонил вызов на дуэль",
@@ -10538,7 +10544,6 @@ async def cb_duel_invite(callback: CallbackQuery):
                 await callback.answer("❌ Не удалось начать дуэль. Ставки возвращены.", show_alert=True)
                 return
 
-            _duel_invites.pop(invite_id, None)
 
     await callback.answer("⚔️ Дуэль началась!")
     await _render_duel(callback.message.chat.id, duel_id, edit=True)
