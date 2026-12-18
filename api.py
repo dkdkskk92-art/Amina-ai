@@ -289,6 +289,21 @@ async def get_avatar_url(user_id):
     return "/api/fallback_avatar"
 
 
+async def handle_fallback_avatar(request):
+    """Отдаёт резервную аватарку, не раскрывая токен Telegram."""
+    try:
+        file_info = await bot.get_file(FALLBACK_PHOTO_ID)
+        file_bytes = await bot.download_file(file_info.file_path)
+        return web.Response(
+            body=file_bytes.read(),
+            content_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=3600"},
+        )
+    except Exception as e:
+        print(f"[AVATAR] Ошибка загрузки резервной аватарки: {e}")
+        return web.Response(text="Fallback avatar unavailable", status=502)
+
+
 async def handle_get_avatar(request):
     """Отдаёт фото через серверный прокси; BOT_TOKEN остаётся на сервере."""
     try:
