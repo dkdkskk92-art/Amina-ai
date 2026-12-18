@@ -8866,7 +8866,10 @@ async def cmd_rob(message: Message):
             if steal_amount > target_balance:
                 steal_amount = target_balance
 
-            add_balance(target_id, -steal_amount)
+            spent, target_balance_after = try_spend_balance(target_id, steal_amount)
+            if not spent:
+                await message.answer("🛡️ Цель успела потратить msg — ограбление сорвалось.")
+                return
             new_balance = add_balance(user.id, steal_amount)
             log_transaction(user.id, target_id, steal_amount, "rob_success")
 
@@ -8905,8 +8908,16 @@ async def cmd_rob(message: Message):
             if penalty > robber_balance:
                 penalty = robber_balance
 
-            new_balance = add_balance(user.id, -penalty)
-            log_transaction(user.id, user.id, -penalty, "rob_fail")
+            spent, new_balance = try_spend_balance(user.id, penalty)
+            if not spent:
+                penalty = min(penalty, max(0, new_balance))
+                if penalty > 0:
+                    spent, new_balance = try_spend_balance(user.id, penalty)
+                if not spent:
+                    penalty = 0
+                    new_balance = get_balance(user.id)
+            if penalty > 0:
+                log_transaction(user.id, user.id, -penalty, "rob_fail")
 
             phrase = random.choice(ROB_FAIL_PHRASES)
             body = phrase.format(target=target_name, penalty=f"{penalty:,}")
