@@ -20,7 +20,7 @@ from database import (
     get_spouse, get_reputation, get_daily_streak, get_top, give_vip_days,
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
     get_case_cooldown, set_case_cooldown, get_couple_info, wedding_case_get_cooldown,
-    wedding_case_set_cooldown, bank_get, is_hide_balance_active, get_nick,
+    wedding_case_set_cooldown, wedding_case_claim_if_available, bank_get, is_hide_balance_active, get_nick,
     get_conn, release_conn,
 )
 
@@ -604,12 +604,8 @@ async def handle_open_case(request):
     if is_wedding_case:
         couple_info = get_couple_info(user_id)
         if not couple_info.get("ok"): return web.json_response({"error": "❌ Только для пар!"}, status=403)
-        last_case = wedding_case_get_cooldown(user_id)
-        if last_case:
-            try:
-                last_dt = datetime.fromisoformat(last_case)
-                if datetime.now() - last_dt < timedelta(hours=24): return web.json_response({"error": "⏳ Свадебный кейс на перезарядке"}, status=400)
-            except: pass
+        if not wedding_case_claim_if_available(user_id, cooldown_hours=24):
+            return web.json_response({"error": "⏳ Свадебный кейс уже открыт или на перезарядке"}, status=400)
         prize = _roll_wedding_prize()
         if prize["kind"] == "msg":
             add_balance(couple_info["user1_id"], prize["amount"])
@@ -619,7 +615,6 @@ async def handle_open_case(request):
             give_vip_days(couple_info["user1_id"], prize["vip_days"])
             give_vip_days(couple_info["user2_id"], prize["vip_days"])
             res_text = f"👑 VIP на {prize['vip_days']} дней каждому!"
-        wedding_case_set_cooldown(user_id)
         return web.json_response({"success": True, "result_text": f"{prize['phrase']}\n{res_text}", "new_balance": get_balance(user_id)})
     last_open = get_case_cooldown(user_id, case_key)
     if last_open:
