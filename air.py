@@ -54,7 +54,7 @@ find_payment_by_code,
 	get_referrer, set_referrer, increment_referral_msg, get_referral,
 count_rewards_24h, mark_referral_rewarded, get_referral_stats,
 	log_payment, has_charge_id, process_star_payment, get_payment_stats, get_user_payments,
-	get_stale_duels, get_pending_duels_older_than,
+	get_stale_duels, get_turn_stale_duels, get_pending_duels_older_than,
     ensure_user_stats, get_user_stats,
     increment_stat,
     ACHIEVEMENTS, get_achievement_info,
@@ -591,7 +591,9 @@ async def _duel_watchdog():
     while True:
         await asyncio.sleep(30)
         try:
-            stale = get_stale_duels(DUEL_TIMEOUT)
+            total_timeout_duels = set(get_stale_duels(DUEL_TIMEOUT))
+            turn_timeout_duels = set(get_turn_stale_duels(DUEL_TURN_TIMEOUT))
+            stale = total_timeout_duels | turn_timeout_duels
             for did in stale:
                 async with get_duel_lock(did):
                     duel = duel_get(did)
@@ -604,8 +606,13 @@ async def _duel_watchdog():
                     add_balance(op_id, bet)
                     log_transaction(ch_id, op_id, bet, "duel_timeout")
 
+                    timeout_reason = (
+                        "время хода истекло"
+                        if did in turn_timeout_duels
+                        else "превышено общее время игры"
+                    )
                     text = (
-                        f"⏰ <b>Дуэль прервана по таймауту</b>\n\n"
+                        f"⏰ <b>Дуэль прервана: {timeout_reason}</b>\n\n"
                         f"└─ Ставки возвращены: по {bet} msg\n"
                         f"└─ Играйте внимательнее!"
                     )
