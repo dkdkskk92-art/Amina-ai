@@ -618,7 +618,6 @@ async def _duel_watchdog():
                         except Exception:
                             pass
                     duel_delete(did)
-                    _duel_locks.pop(did, None)
 
             old_pending = get_pending_duels_older_than(DUEL_TIMEOUT)
             for did in old_pending:
@@ -626,7 +625,6 @@ async def _duel_watchdog():
                     duel = duel_get(did)
                     if duel and duel[4] == "pending":
                         duel_delete(did)
-                    _duel_locks.pop(did, None)
 
         except Exception as e:
             print(f"[DUEL-WATCHDOG] Ошибка: {e}")
