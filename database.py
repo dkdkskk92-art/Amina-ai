@@ -157,6 +157,12 @@ def init_db():
         )
     """)
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS deleted_accounts (
+            user_id BIGINT PRIMARY KEY,
+            deleted_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS bans (
             id           BIGSERIAL PRIMARY KEY,
             user_id      BIGINT,
@@ -464,6 +470,10 @@ def ensure_user(user) -> dict:
         cur = conn.cursor()
         # Блокируем конкурирующие регистрации до чтения MAX(custom_id).
         cur.execute("BEGIN IMMEDIATE")
+        cur.execute("SELECT 1 FROM deleted_accounts WHERE user_id = %s", (user.id,))
+        if cur.fetchone():
+            conn.rollback()
+            return None
         cur.execute("SELECT user_id FROM users WHERE user_id = %s", (user.id,))
         exists = cur.fetchone()
 
@@ -3511,6 +3521,7 @@ def delete_account(user_id: int) -> bool:
     cur = conn.cursor()
 
     try:
+        cur.execute("INSERT OR IGNORE INTO deleted_accounts (user_id, deleted_at) VALUES (%s, %s)", (user_id, datetime.now().isoformat()))
         # 1) Если в браке — разводим (баланс делится пополам)
         marriage = get_marriage(user_id)
         if marriage:
