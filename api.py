@@ -271,7 +271,7 @@ def validate_init_data(init_data: str) -> dict:
         return None
 
 _avatar_cache = {}
-FALLBACK_PHOTO_ID = "AgACAgIAAxkBAAILu2rNjFR6CE9NdRrgp27N9BwmlO-9AALkHWsbjhRxSq6BR2Q4O82xAQADAgADeAADPQQ"
+FALLBACK_PHOTO_ID = "AgACAgIAAxkBAAOFayUqsMi5VxpeFSOp862hc45PiE8AAnoiaxuQ4ilJ9gH8ZlU33bEBAAMCAAN4AAM9BA"
 
 async def get_avatar_url(user_id):
     """Возвращает внутренний URL прокси, не раскрывая токен Telegram."""
