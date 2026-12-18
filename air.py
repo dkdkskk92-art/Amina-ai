@@ -71,7 +71,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     get_bot_soon, set_bot_soon,
     clear_bot_soon,
     get_all_user_ids,
-    get_case_cooldown, set_case_cooldown, clear_case_cooldown,
+    get_case_cooldown, set_case_cooldown, clear_case_cooldown, claim_case_cooldown_if_available,
     DB_PATH, backup_database, get_conn, release_conn,
     init_db, ensure_user, get_user, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
@@ -4946,6 +4946,9 @@ async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
         elif action == 'lcase':
             if value != 25 or pre_checkout_query.total_amount != 25:
                 raise ValueError('wrong legendary case amount')
+            cooldown_seconds = 30 * 60 if is_vip_active(owner_id) else 60 * 60
+            if not claim_case_cooldown_if_available(owner_id, 'lcase', cooldown_seconds):
+                raise ValueError('legendary case cooldown is active')
         elif action == 'buyvip':
             if value != 7 or pre_checkout_query.total_amount != 10:
                 raise ValueError('wrong VIP invoice amount or duration')
