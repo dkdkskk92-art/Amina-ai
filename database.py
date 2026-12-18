@@ -1041,6 +1041,7 @@ def give_vip_days(user_id: int, days: int):
     cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
     row = cur.fetchone()
     if not row:
+        conn.rollback()
         release_conn(conn)
         return None
 
