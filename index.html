@@ -368,14 +368,28 @@
         let rulesOpen = false;
 
         function openRules() {
+            const rulesScreen = document.getElementById('screen-rules');
+            const rulesList = document.getElementById('rules-list');
+            const currentScreen = document.getElementById(`screen-${tabs[currentTabIndex]}`);
+            if (!rulesScreen || !rulesList || !currentScreen) {
+                console.error('[RULES] Не найдены элементы экрана правил');
+                if (window.Telegram?.WebApp?.showAlert) tg.showAlert('Не удалось открыть правила. Перезапусти приложение.');
+                return;
+            }
             if (rulesOpen) return;
+
             rulesReturnTabIndex = currentTabIndex;
-            document.getElementById(`screen-${tabs[currentTabIndex]}`).style.display = 'none';
-            document.getElementById('screen-rules').style.display = 'flex';
+            currentScreen.style.display = 'none';
+            rulesScreen.style.display = 'flex';
+            rulesScreen.style.visibility = 'visible';
+            rulesScreen.style.opacity = '1';
+            rulesScreen.scrollTop = 0;
+            rulesList.innerHTML = '';
             document.querySelector('.bottom-nav').style.display = 'none';
             document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
             rulesOpen = true;
             switchRules('bot');
+            window.scrollTo({ top: 0, behavior: 'instant' });
         }
 
         function closeRules() {
@@ -626,33 +640,70 @@
         }
 
         function switchRules(type) {
+            if (type !== 'bot' && type !== 'group') type = 'bot';
             currentRuleType = type;
-            document.getElementById('tab-bot').classList.remove('active'); document.getElementById('tab-group').classList.remove('active');
-            if (type === 'bot') document.getElementById('tab-bot').classList.add('active'); else document.getElementById('tab-group').classList.add('active');
+            const botTab = document.getElementById('tab-bot');
+            const groupTab = document.getElementById('tab-group');
+            if (botTab) botTab.classList.toggle('active', type === 'bot');
+            if (groupTab) groupTab.classList.toggle('active', type === 'group');
             renderRules();
         }
 
         function renderRules() {
-            const list = document.getElementById('rules-list'); const rules = RULES_DATA[currentRuleType];
-            let html = '';
-            rules.forEach((rule, index) => {
-                html += `<div class="rules-item"><div class="rules-header" onclick="toggleRule(${index})"><span>${rule.title}</span><span id="icon-${currentRuleType}-${index}">➕</span></div><div class="rules-content" id="content-${currentRuleType}-${index}">${rule.text}</div></div>`;
-            });
-            list.innerHTML = html;
-            list.style.display = 'block';
+            const list = document.getElementById('rules-list');
+            const rules = RULES_DATA[currentRuleType];
+            if (!list || !Array.isArray(rules)) {
+                console.error('[RULES] Не удалось получить список правил:', currentRuleType);
+                return;
+            }
+
+            list.replaceChildren();
+            list.style.display = 'flex';
+            list.style.flexDirection = 'column';
             list.style.visibility = 'visible';
-            const firstContent = list.querySelector('.rules-content');
-            const firstIcon = list.querySelector('.rules-header span:last-child');
-            if (firstContent) firstContent.classList.add('open');
-            if (firstIcon) firstIcon.innerText = '➖';
+            list.style.opacity = '1';
+
+            rules.forEach((rule, index) => {
+                const item = document.createElement('div');
+                item.className = 'rules-item';
+
+                const header = document.createElement('button');
+                header.type = 'button';
+                header.className = 'rules-header';
+                header.setAttribute('aria-expanded', index === 0 ? 'true' : 'false');
+                header.style.width = '100%';
+                header.style.textAlign = 'left';
+                header.style.color = 'var(--text-main)';
+                header.style.background = 'transparent';
+                header.style.border = '0';
+                header.innerHTML = `<span>${escapeHtml(rule.title)}</span><span id="icon-${currentRuleType}-${index}">${index === 0 ? '➖' : '➕'}</span>`;
+                header.addEventListener('click', () => toggleRule(index));
+
+                const content = document.createElement('div');
+                content.className = `rules-content${index === 0 ? ' open' : ''}`;
+                content.id = `content-${currentRuleType}-${index}`;
+                content.innerHTML = rule.text;
+
+                item.append(header, content);
+                list.append(item);
+            });
         }
 
         function toggleRule(index) {
-            const content = document.getElementById(`content-${currentRuleType}-${index}`); const icon = document.getElementById(`icon-${currentRuleType}-${index}`);
-            if (content.classList.contains('open')) { content.classList.remove('open'); icon.innerText = '➕'; } 
-            else {
-                document.querySelectorAll(`.rules-content`).forEach(el => el.classList.remove('open')); document.querySelectorAll(`.rules-header span:last-child`).forEach(el => el.innerText = '➕');
-                content.classList.add('open'); icon.innerText = '➖';
+            const content = document.getElementById(`content-${currentRuleType}-${index}`);
+            const icon = document.getElementById(`icon-${currentRuleType}-${index}`);
+            if (!content || !icon) return;
+
+            const wasOpen = content.classList.contains('open');
+            document.querySelectorAll('#rules-list .rules-content').forEach(el => el.classList.remove('open'));
+            document.querySelectorAll('#rules-list .rules-header').forEach(el => el.setAttribute('aria-expanded', 'false'));
+            document.querySelectorAll('#rules-list .rules-header span:last-child').forEach(el => el.innerText = '➕');
+
+            if (!wasOpen) {
+                content.classList.add('open');
+                icon.innerText = '➖';
+                const header = icon.closest('.rules-header');
+                if (header) header.setAttribute('aria-expanded', 'true');
             }
         }
 
