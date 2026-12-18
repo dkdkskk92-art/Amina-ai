@@ -16,7 +16,7 @@ from aiogram.types import LabeledPrice
 
 from database import (
     get_user, get_balance, get_user_level, claim_daily, claim_daily_if_available, get_last_daily, set_daily_streak,
-    add_balance, is_vip_active, init_db, treasury_ensure, get_user_rank,
+    add_balance, try_spend_balance, is_vip_active, init_db, treasury_ensure, get_user_rank,
     get_spouse, get_reputation, get_daily_streak, get_top, give_vip_days,
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
     get_case_cooldown, set_case_cooldown, get_couple_info, wedding_case_get_cooldown,
@@ -635,7 +635,9 @@ async def handle_open_case(request):
         except: pass
     balance = get_balance(user_id)
     if balance < price: return web.json_response({"error": f"😢 Недостаточно msg! Нужно: {price}"}, status=400)
-    add_balance(user_id, -price)
+    spent, balance_after_spend = try_spend_balance(user_id, price)
+    if not spent:
+        return web.json_response({"error": f"😢 Баланс изменился. Доступно: {balance_after_spend} msg"}, status=400)
     log_transaction(user_id, user_id, -price, "case")
     set_case_cooldown(user_id, case_key)
     kind, msg_amount, vip_days = _roll_case_item(case_data)
@@ -660,8 +662,10 @@ async def handle_casino(request):
     if bet < 1000: return web.json_response({"error": "Минимальная ставка 1000 msg"}, status=400)
     balance = get_balance(user_id)
     if balance < bet: return web.json_response({"error": "😢 Недостаточно msg!"}, status=400)
+    spent, balance_after_spend = try_spend_balance(user_id, bet)
+    if not spent:
+        return web.json_response({"error": f"😢 Баланс изменился. Доступно: {balance_after_spend} msg"}, status=400)
     lucky = is_lucky_active(user_id)
-    add_balance(user_id, -bet)
     win_chance = 0.59 if lucky else 0.44
     roll = random.random()
     CASINO_SLOTS = ["🍒", "🍋", "🍊", "⭐", "💎", "7️⃣"]
