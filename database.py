@@ -289,7 +289,8 @@ def init_db():
             move2          TEXT,
             used_heal1     BIGINT DEFAULT 0,
             used_heal2     BIGINT DEFAULT 0,
-            created_at     TEXT
+            created_at     TEXT,
+            updated_at     TEXT
         )
     """)
     cur.execute("""
@@ -364,6 +365,13 @@ def init_db():
         if col not in existing_cols:
             cur.execute(f"ALTER TABLE users ADD COLUMN {col} {col_type}")
             print(f"[DB] Добавлена колонка: users.{col}")
+
+    # ─── Миграция duels: время последнего действия для таймаута хода ───
+    cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'duels'")
+    duel_cols = {row[0] for row in cur.fetchall()}
+    if "updated_at" not in duel_cols:
+        cur.execute("ALTER TABLE duels ADD COLUMN updated_at TEXT")
+    cur.execute("UPDATE duels SET updated_at = created_at WHERE updated_at IS NULL")
 
     # ─── Миграция marriages ───
     cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'marriages'")
@@ -2899,9 +2907,9 @@ def duel_create(challenger_id: int, opponent_id: int, bet: int) -> int:
     conn = get_conn()
     cur = conn.cursor()
     cur.execute(
-        "INSERT INTO duels (challenger_id, opponent_id, bet, status, created_at) "
-        "VALUES (%s, %s, %s, 'pending', %s)",
-        (challenger_id, opponent_id, bet, datetime.now().isoformat())
+        "INSERT INTO duels (challenger_id, opponent_id, bet, status, created_at, updated_at) "
+        "VALUES (%s, %s, %s, 'pending', %s, %s)",
+        (challenger_id, opponent_id, bet, datetime.now().isoformat(), datetime.now().isoformat())
     )
     conn.commit()
     duel_id = cur.lastrowid
@@ -2927,6 +2935,7 @@ def duel_get(duel_id: int):
 def duel_update(duel_id: int, **fields):
     if not fields:
         return
+    fields["updated_at"] = datetime.now().isoformat()
     keys = ", ".join(f"{k} = %s" for k in fields.keys())
     values = list(fields.values()) + [duel_id]
 
@@ -3193,6 +3202,21 @@ def get_stale_duels(timeout_seconds: int) -> list:
         "SELECT id FROM duels "
         "WHERE status = 'active' AND created_at < %s",
         (threshold,)
+    )
+    rows = cur.fetchall()
+    release_conn(conn)
+    return [row[0] for row in rows]
+
+
+def get_turn_stale_duels(timeout_seconds: int) -> list:
+    """Возвращает активные дуэли, в которых игрок не сделал ход вовремя."""
+    conn = get_conn()
+    cur = conn.cursor()
+    threshold = (datetime.now() - timedelta(seconds=timeout_seconds)).isoformat()
+    cur.execute(
+        "SELECT id FROM duels "
+        "WHERE status = 'active' AND COALESCE(updated_at, created_at) < %s",
+        (threshold,),
     )
     rows = cur.fetchall()
     release_conn(conn)
