@@ -4926,6 +4926,9 @@ async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
         elif action == 'lcase':
             if value != 25 or pre_checkout_query.total_amount != 25:
                 raise ValueError('wrong legendary case amount')
+        elif action == 'buyvip':
+            if value != 7 or pre_checkout_query.total_amount != 10:
+                raise ValueError('wrong VIP invoice amount or duration')
         else:
             raise ValueError('unsupported Stars invoice action')
         await pre_checkout_query.answer(ok=True)
@@ -4968,6 +4971,10 @@ async def successful_payment_handler(message: Message):
                 reward_type, reward_value = 'lcase_vip', int(vip_days)
             else:
                 reward_type, reward_value = 'lcase_msg', int(prize_amount)
+        elif action == 'buyvip':
+            if value != 7 or payment.total_amount != 10:
+                raise ValueError('wrong VIP invoice amount or duration')
+            reward_type, reward_value = 'vip', int(value)
         else:
             raise ValueError('unsupported invoice action')
     except Exception as e:
@@ -5001,6 +5008,21 @@ async def successful_payment_handler(message: Message):
             parse_mode='HTML')
         await _check_and_notify_achievements(user.id, message.chat.id)
         await log_to_channel(f'💳 <b>Платёж Stars (msg)</b>\n└─ Юзер: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>{payment.total_amount} ⭐</b>\n└─ Начислено: <b>{msg_amount:,} msg</b>\n└─ Код: <code>{result["payment_code"]}</code>')
+    elif reward_type == 'vip':
+        until_dt = datetime.fromisoformat(result['vip_until'])
+        await message.answer(
+            f'👑 <b>VIP активирован!</b>\n\n'
+            f'└─ ⭐ Оплачено: <b>{payment.total_amount} Telegram Stars</b>\n'
+            f'└─ Срок: <b>{reward_value} дней</b>\n'
+            f'└─ До: <b>{until_dt.strftime("%d.%m.%Y %H:%M")}</b>',
+            parse_mode='HTML'
+        )
+        await log_to_channel(
+            f'👑 <b>Покупка VIP за Stars</b>\n'
+            f'└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n'
+            f'└─ Оплачено: <b>{payment.total_amount} ⭐</b>\n'
+            f'└─ Срок: <b>{reward_value} дней</b>'
+        )
     elif reward_type == 'lcase_vip':
         await message.answer(f'🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n└─ 🎁 Твой приз: <b>👑 VIP на {reward_value} дней</b>\n\nСпасибо за покупку!', parse_mode='HTML')
         await log_to_channel(f'👑 <b>Легендарный кейс</b>\n└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>25 ⭐</b>\n└─ Приз: <b>VIP на {reward_value} дней</b>')
