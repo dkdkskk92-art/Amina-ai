@@ -77,6 +77,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily, claim_daily_if_available,
     get_daily_streak, set_daily_streak, claim_daily_wheel, is_account_deleted,
+    get_account_deletion_until,
     get_top, get_top_bank, get_user_rank, get_history,
     calc_level, get_user_level,
     add_ban, get_active_ban, remove_ban, list_bans,
@@ -457,6 +458,24 @@ class BanMiddleware(BaseMiddleware):
             return await handler(event, data)
 
         user = event.from_user
+
+        deleted_until = get_account_deletion_until(user.id)
+        if deleted_until:
+            if event.text and event.text.lstrip().startswith("/"):
+                if deleted_until == datetime.max:
+                    wait_text = "срок временно невозможно определить"
+                else:
+                    remaining = max(0, int((deleted_until - datetime.now()).total_seconds()))
+                    days, rem = divmod(remaining, 86400)
+                    hours, minutes = divmod(rem, 3600)[0], (rem % 3600) // 60
+                    wait_text = f"{days} дн. {hours} ч. {minutes} мин."
+                await event.answer(
+                    "⛔ <b>Аккаунт удалён</b>\n\n"
+                    f"Повторная регистрация будет доступна через: <b>{wait_text}</b>.",
+                    parse_mode="HTML",
+                )
+            return
+
         ensure_user(user)
 
         try:
@@ -479,15 +498,17 @@ class BanMiddleware(BaseMiddleware):
                 except ValueError:
                     until_text = "—"
 
-            try:
-                await event.answer(
-                    f"🚫 <b>Вы заблокированы</b>\n\n"
-                    f"└─ Причина: <b>{reason}</b>\n"
-                    f"└─ Срок: <b>{until_text}</b>",
-                    parse_mode="HTML"
-                )
-            except Exception:
-                pass
+            if event.text and event.text.lstrip().startswith("/"):
+                try:
+                    safe_reason = html.escape(str(reason or "не указана"))
+                    await event.answer(
+                        f"🚫 <b>Вы заблокированы</b>\n\n"
+                        f"└─ Причина: <b>{safe_reason}</b>\n"
+                        f"└─ Срок: <b>{until_text}</b>",
+                        parse_mode="HTML"
+                    )
+                except Exception:
+                    pass
             return
 
         return await handler(event, data)
@@ -3970,7 +3991,15 @@ async def cmd_start(message: Message):
     log_cmd("🚀 /start", message)
     user = message.from_user
     if is_account_deleted(user.id):
-        await message.answer("⛔ Этот аккаунт удалён без возможности восстановления.")
+        until = get_account_deletion_until(user.id)
+        remaining = max(0, int((until - datetime.now()).total_seconds())) if until and until != datetime.max else 0
+        days, rem = divmod(remaining, 86400)
+        hours, minutes = divmod(rem, 3600)[0], (rem % 3600) // 60
+        await message.answer(
+            "⛔ <b>Аккаунт удалён</b>\n\n"
+            f"Повторная регистрация будет доступна через: <b>{days} дн. {hours} ч. {minutes} мин.</b>.",
+            parse_mode="HTML",
+        )
         return
     ensure_user(user)
     balance = get_balance(user.id)
