@@ -742,6 +742,57 @@ def change_balance(user_id: int, amount: int) -> int:
     return new_balance
 
 
+def try_spend_balance(user_id: int, amount: int) -> tuple:
+    """Атомарно списывает msg с личного или общего баланса пары."""
+    if amount <= 0:
+        return False, get_balance(user_id)
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute(
+            "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
+            (user_id, user_id),
+        )
+        marriage = cur.fetchone()
+        if marriage:
+            cur.execute(
+                "UPDATE marriages SET balance = balance - %s "
+                "WHERE id = %s AND balance >= %s",
+                (amount, marriage[0], amount),
+            )
+            if cur.rowcount != 1:
+                cur.execute("SELECT balance FROM marriages WHERE id = %s", (marriage[0],))
+                row = cur.fetchone()
+                balance = row[0] if row else 0
+                conn.rollback()
+                return False, balance
+            cur.execute("SELECT balance FROM marriages WHERE id = %s", (marriage[0],))
+        else:
+            cur.execute(
+                "UPDATE users SET msg_count = msg_count - %s "
+                "WHERE user_id = %s AND msg_count >= %s",
+                (amount, user_id, amount),
+            )
+            if cur.rowcount != 1:
+                cur.execute("SELECT msg_count FROM users WHERE user_id = %s", (user_id,))
+                row = cur.fetchone()
+                balance = row[0] if row else 0
+                conn.rollback()
+                return False, balance
+            cur.execute("SELECT msg_count FROM users WHERE user_id = %s", (user_id,))
+        row = cur.fetchone()
+        balance = row[0] if row else 0
+        conn.commit()
+        return True, balance
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] try_spend_balance error: {e}")
+        return False, 0
+    finally:
+        release_conn(conn)
+
+
 def add_msg(user_id: int, amount: int):
     """Начисляет msg без транзакции."""
     conn = get_conn()
