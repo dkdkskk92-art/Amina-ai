@@ -9088,7 +9088,7 @@ def build_bank_text_and_kb(user_id):
         f"{E_BANK} <b>Твой банк</b>{vip_mark}",
         "",
         f"└─ {E_MONEY} На счету: <b>{balance:,}</b> / {max_limit:,} msg", # <-- Показываем лимит
-        f"└─ {E_RATE} Ставка: <b>{rate_text} в час</b>",
+        f"└─ {E_RATE} Ставка: <b>{rate_text}</b>",
         "",
     ]
 
