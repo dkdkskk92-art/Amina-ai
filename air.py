@@ -9065,6 +9065,7 @@ def build_bank_text_and_kb(user_id):
     remaining_seconds = interval_seconds - elapsed_in_interval
     hours_left, remainder = divmod(remaining_seconds, 3600)
     minutes_left = (remainder + 59) // 60
+    time_left_text = f"{hours_left} ч. {minutes_left} мин." if hours_left else f"{minutes_left} мин."
     progress = elapsed_in_interval / interval_seconds
     filled = min(10, int(progress * 10))
     bar = "▰" * filled + "▱" * (10 - filled)
@@ -9101,7 +9102,7 @@ def build_bank_text_and_kb(user_id):
             lines.append(f"└─ ⚠️ Сумма выше лимита не приносит дохода!")
         lines.append("")
 
-    lines.append(f"⏳ <b>До начисления:</b> {minutes_left} мин")
+    lines.append(f"⏳ <b>До начисления:</b> {time_left_text}")
     lines.append(f"{bar}")
 
     if earned_now > 0:
