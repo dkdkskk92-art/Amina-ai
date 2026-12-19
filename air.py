@@ -9025,11 +9025,12 @@ def build_bank_text_and_kb(user_id):
     info = bank_get(user_id)
     vip = is_vip_active(user_id)
     
-    # Новые ставки
-    rate = 0.01 if vip else 0.005
-    rate_text = "1%" if vip else "0.5%"
+    # Ставки совпадают с фактическим начислением в database.py.
+    rate = 0.02 if vip else 0.01
+    interval_hours = 2 if vip else 4
+    rate_text = ("2%" if vip else "1%") + f" каждые {interval_hours} ч."
     
-    # Новые лимиты
+    # Лимиты
     max_limit = BANK_MAX_BALANCE_VIP if vip else BANK_MAX_BALANCE_NORMAL
 
     def e(emoji_id, fallback):
@@ -9045,25 +9046,27 @@ def build_bank_text_and_kb(user_id):
     total_earned = info["total_earned"]
     earned_now = info["earned_now"]
 
-    # Прогноз (считаем по новой ставке, но с учетом лимита)
+    # Прогноз по числу реальных начислений за выбранный период.
     effective_balance = min(balance, max_limit)
-    if effective_balance > 0:
-        forecast_10h = int(effective_balance * ((1 + rate) ** 10 - 1))
-        forecast_24h = int(effective_balance * ((1 + rate) ** 24 - 1))
-    else:
-        forecast_10h = 0
-        forecast_24h = 0
+    payouts_10h = 10 // interval_hours
+    payouts_24h = 24 // interval_hours
+    forecast_10h = int(effective_balance * rate * payouts_10h)
+    forecast_24h = int(effective_balance * rate * payouts_24h)
 
-    # Время до начисления
+    # Время до следующего полного интервала начисления.
     now_kr = datetime.now(timezone(timedelta(hours=7))).replace(tzinfo=None)
-    minutes_passed = now_kr.minute
-    minutes_left = 60 - minutes_passed
-    if minutes_left == 60:
-        minutes_left = 0
-
-    filled = int((minutes_passed / 60) * 10)
-    if filled > 10:
-        filled = 10
+    try:
+        last_interest = datetime.fromisoformat(info["last_interest_at"])
+    except (TypeError, ValueError):
+        last_interest = now_kr
+    interval_seconds = interval_hours * 3600
+    elapsed_seconds = max(0, int((now_kr - last_interest).total_seconds()))
+    elapsed_in_interval = elapsed_seconds % interval_seconds
+    remaining_seconds = interval_seconds - elapsed_in_interval
+    hours_left, remainder = divmod(remaining_seconds, 3600)
+    minutes_left = (remainder + 59) // 60
+    progress = elapsed_in_interval / interval_seconds
+    filled = min(10, int(progress * 10))
     bar = "▰" * filled + "▱" * (10 - filled)
 
     # Место в топе банков
@@ -9234,7 +9237,7 @@ async def cb_bank_add(callback: CallbackQuery):
         f"<b>Выбери сумму:</b>"
     )
 
-    kb = _bank_add_kb(owner_id)
+    kb = _bank_add_kb(owner_id, bank_balance)
 
     try:
         if callback.message.photo:
@@ -9288,14 +9291,20 @@ async def cb_bank_add_do(callback: CallbackQuery):
         ]
     ])
 
+    confirm_text = (
+        f"📥 <b>Подтверди операцию</b>\n\n"
+        f"└─ Ты хочешь положить: <b>{amount:,}</b> msg\n"
+        f"└─ В кошельке останется: <b>{wallet - amount:,}</b> msg"
+    )
     try:
-        await callback.message.edit_text(
-            f"📥 <b>Подтверди операцию</b>\n\n"
-            f"└─ Ты хочешь положить: <b>{amount:,}</b> msg\n"
-            f"└─ В кошельке останется: <b>{wallet - amount:,}</b> msg",
-            parse_mode="HTML",
-            reply_markup=kb
-        )
+        if callback.message.photo:
+            await callback.message.edit_caption(
+                caption=confirm_text, parse_mode="HTML", reply_markup=kb
+            )
+        else:
+            await callback.message.edit_text(
+                confirm_text, parse_mode="HTML", reply_markup=kb
+            )
     except Exception as e:
         print(f"[BANK] Ошибка: {e}")
     await callback.answer()
