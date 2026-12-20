@@ -144,14 +144,28 @@ def _replace_plain_text(text: str):
     return text, entities
 
 
-def install_premium_emoji_middleware(bot: Any) -> None:
-    """Apply custom-emoji entities to outgoing Bot API text and captions."""
+def install_premium_emoji_middleware(bot: Any, vip_checker=None) -> None:
+    """Use Premium Emoji only in private chats of users with active VIP."""
     from aiogram.client.session.middlewares.base import BaseRequestMiddleware
+    import re
+
+    def _is_vip_private_chat(method) -> bool:
+        chat_id = getattr(method, "chat_id", None)
+        # Group/channel messages cannot be personalized per recipient.
+        if not isinstance(chat_id, int) or chat_id <= 0 or vip_checker is None:
+            return False
+        try:
+            return bool(vip_checker(chat_id))
+        except Exception as exc:
+            print(f"[EMOJI] VIP check failed for {chat_id}: {exc}")
+            return False
+
+    def _strip_custom_tags(value: str) -> str:
+        return re.sub(r"<tg-emoji\\b[^>]*>(.*?)</tg-emoji\\s*>", r"\\1", value, flags=re.IGNORECASE | re.DOTALL)
 
     class PremiumEmojiRequestMiddleware(BaseRequestMiddleware):
         async def __call__(self, make_request, bot, method):
-            if not _catalog_loaded:
-                return await make_request(bot, method)
+            vip = _is_vip_private_chat(method)
 
             for field, entities_field in (("text", "entities"), ("caption", "caption_entities")):
                 value = getattr(method, field, None)
@@ -162,13 +176,17 @@ def install_premium_emoji_middleware(bot: Any) -> None:
                 # aiogram uses Default("parse_mode") when no explicit parse mode was set.
                 is_default = parse_mode is None or parse_mode.__class__.__name__ == "Default"
                 parse_mode_value = str(parse_mode).lower() if not is_default else ""
+
                 if parse_mode_value in ("html", "parsemode.html"):
-                    setattr(method, field, _replace_html_text(value))
+                    setattr(method, field, _replace_html_text(value) if vip and _catalog_loaded else _strip_custom_tags(value))
                 elif is_default:
-                    _, custom_entities = _replace_plain_text(value)
-                    if custom_entities:
-                        current = list(getattr(method, entities_field, None) or [])
+                    current = list(getattr(method, entities_field, None) or [])
+                    if vip and _catalog_loaded:
+                        _, custom_entities = _replace_plain_text(value)
                         current.extend(custom_entities)
+                    else:
+                        current = [entity for entity in current if getattr(entity, "type", None) != "custom_emoji"]
+                    if current or getattr(method, entities_field, None):
                         setattr(method, entities_field, current)
 
             return await make_request(bot, method)
