@@ -104,7 +104,7 @@ def premium_emoji_catalog_status() -> str:
 
 def _normalize_emoji(value: str) -> str:
     """Normalize optional Unicode presentation selectors for emoji matching."""
-    return value.replace("\\ufe0f", "").replace("\\ufe0e", "")
+    return value.replace("\ufe0f", "").replace("\ufe0e", "")
 
 
 def _build_emoji_pattern():
