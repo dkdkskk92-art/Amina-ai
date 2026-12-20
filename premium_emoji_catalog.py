@@ -1,223 +1,175 @@
-"""Общий каталог Telegram Premium Emoji из набора Telegram Android Icons.
+"""Статические Premium Emoji ID из Telegram Android Icons.
 
-Каталог загружается через Telegram Bot API, поэтому в исходниках не требуется
-дублировать сотни custom_emoji_id. Дубликаты обычных символов сохраняются:
-одному символу может соответствовать несколько вариантов оформления.
+Никаких запросов getStickerSet и загрузки каталога при старте:
+ID прописаны непосредственно в исходниках и используются в HTML <tg-emoji>.
+VIP-ограничение применяется на уровне исходящих личных сообщений.
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from typing import Any
 
-EMOJI_SET_NAME = "TgAndroidIcons"
-_catalog_by_emoji: dict[str, list[str]] = defaultdict(list)
-_catalog_by_id: dict[str, str] = {}
-_catalog_loaded = False
-_catalog_error: str | None = None
-
-# Verified statistics icon from Telegram Android Icons.
-_PREFERRED_EMOJI_IDS = {"📊": "5913702317667913862"}
-
-
-async def load_premium_emoji_catalog(bot: Any) -> int:
-    """Загружает все custom_emoji_id набора в память процесса."""
-    global _catalog_loaded, _catalog_error
-    try:
-        sticker_set = await bot.get_sticker_set(name=EMOJI_SET_NAME)
-        by_emoji: dict[str, list[str]] = defaultdict(list)
-        by_id: dict[str, str] = {}
-        for sticker in sticker_set.stickers:
-            emoji_id = getattr(sticker, "custom_emoji_id", None)
-            emoji = getattr(sticker, "emoji", None)
-            if emoji_id:
-                key = str(emoji_id)
-                by_id[key] = emoji or "▫️"
-                if emoji:
-                    by_emoji[emoji].append(key)
-        _catalog_by_emoji.clear()
-        _catalog_by_emoji.update(by_emoji)
-        _catalog_by_id.clear()
-        _catalog_by_id.update(by_id)
-        # Rebuild the matcher after the catalog becomes available; otherwise an
-        # early pre-load request could cache an empty pattern permanently.
-        global _emoji_pattern
-        _emoji_pattern = None
-        _catalog_loaded = True
-        _catalog_error = None
-        return len(_catalog_by_id)
-    except Exception as exc:
-        _catalog_error = str(exc)
-        print(f"[EMOJI] Не удалось загрузить набор {EMOJI_SET_NAME}: {exc}")
-        return 0
-
+# Основные варианты значков. ID взяты из предоставленного пользователем списка
+# Telegram Android Icons; для повторяющихся символов выбран конкретный вариант.
+PREMIUM_EMOJI_IDS: dict[str, str] = {
+    "✈️": "5875465628285931233",
+    "⭐️": "5958376256788502078",
+    "💫": "5931621672846103580",
+    "🎁": "6032937473162614352",
+    "⚙": "5877260593903177342",
+    "🍔": "5875271289605722323",
+    "📰": "5886506997066502636",
+    "📝": "5886330010054168711",
+    "🖼": "5888799736508454231",
+    "⬇️": "5886451926995833684",
+    "⬅️": "5875082500023258804",
+    "➡️": "5877468380125990242",
+    "📶": "5874986954180791957",
+    "🔁": "6005843436479975944",
+    "🔎": "5874960879434338403",
+    "🔖": "5843862283964390528",
+    "✔️": "5825794181183836432",
+    "➕": "5877219383691972108",
+    "👤": "5771887475421090729",
+    "🗃": "5877316724830768997",
+    "🔋": "5778546461436284629",
+    "📊": "5913702317667913862",
+    "📦": "5924720918826848520",
+    "📁": "5875206779196935950",
+    "📄": "5839323457015256759",
+    "📎": "5877495434124988415",
+    "🔗": "5877465816030515018",
+    "💻": "5877318502947229960",
+    "📤": "5877540355187937244",
+    "📥": "5877307202888273539",
+    "📂": "6017174676898321263",
+    "🏷": "5854776233950188167",
+    "🗑": "5879896690210639947",
+    "✏️": "5879841310902324730",
+    "🖋": "5839380580080293813",
+    "🚪": "5877341274863832725",
+    "🔄": "5839200986022812209",
+    "📷": "5846024087033353251",
+    "❗️": "5879813604068298387",
+    "🚫": "5872829476143894491",
+    "❓": "5873121512445187130",
+    "ℹ️": "5879785854284599288",
+    "🕓": "5776213190387961618",
+    "⏰": "5985616167740379273",
+    "🕒": "5778605968208170641",
+    "✅": "5776375003280838798",
+    "❌": "5778527486270770928",
+    "📈": "5776219138917668486",
+    "🎞": "5775981206319402773",
+    "🔒": "5832546462478635761",
+    "⏲": "5778550614669660455",
+    "💾": "5884448719889240368",
+    "🎥": "5882002216323125435",
+    "🥇": "5961051261204696786",
+    "❤️": "5992453811510186287",
+    "📖": "5897850551156084824",
+    "🌐": "5879585266426973039",
+    "⚠️": "5881702736843511327",
+    "🛡": "5926783847453692661",
+    "🔓": "6034962180875490251",
+    "🔑": "6005570495603282482",
+    "📌": "5908961403917570106",
+    "💬": "5886666250158870040",
+    "🔊": "5890997763331591703",
+    "🔇": "5890838600433536921",
+    "🎵": "5891249688933305846",
+    "🎶": "5915480455603295660",
+    "🎧": "6007938409857815902",
+    "📲": "5931250188239770853",
+    "📺": "5836749569014109509",
+    "📞": "5897567714674741148",
+    "☎️": "5967591100532134862",
+    "🎤": "5897554554894946515",
+    "🎙": "5897853622057700958",
+    "🤖": "5931415565955503486",
+    "🔥": "6008118472066732010",
+    "🙂": "5942913498349571809",
+    "😄": "5926873642334951560",
+    "😝": "5927054181285237634",
+    "🤔": "5924719252379537729",
+    "😨": "5924929478143774565",
+    "☹️": "5927208490870248283",
+    "😡": "5924666978332578279",
+    "😐": "5927052244254986343",
+    "🐱": "5994809115740737538",
+    "🐻": "5967800016331346187",
+    "👻": "5897962422169243693",
+    "👥": "5915556996215476302",
+    "🧙‍♀️": "5895247345708175293",
+    "🧪": "5897607722295103204",
+    "🎃": "5897763775636836928",
+    "🎄": "5985773896119357867",
+    "❄️": "5985347654974967782",
+    "🎂": "5864128984798730231",
+    "🌸": "5967574255670399788",
+    "🎉": "5994502837327892086",
+    "🎓": "5992157823838984339",
+    "💼": "5967389567781703494",
+    "🏡": "6010362983320916413",
+    "🏠": "5967822972931542886",
+    "⚽️": "5994323406479167187",
+    "🏀": "5935847413859225147",
+    "🎲": "5960608239623082921",
+    "👑": "5807868868886009920",
+    "⚡️": "5843553939672274145",
+    "👋": "5994750571041525522",
+    "👍": "5992199545151295755",
+    "👎": "5994368422031397063",
+    "🌞": "6005924903419646424",
+    "💧": "6005799322870878528",
+    "✂️": "5996812868308177363",
+    "🔔": "5909201569898827582",
+    "🔕": "5909123362839335003",
+    "📍": "5944940516754853337",
+    "💳": "5967548335542767952",
+    "💵": "5967390100357648692",
+    "💰": "5811989245761426317",
+    "💎": "5963312935148195483",
+    "🪙": "5992430854909989581",
+    "🗺": "5883955653348692941",
+    "👁": "5960714428394507968",
+    "📅": "5967412305338568701",
+    "📱": "5985833664884250583",
+}
 
 def premium_emoji_id(emoji: str, index: int = 0) -> str | None:
-    """Возвращает ID варианта emoji; index позволяет выбрать другой дизайн."""
-    variants = _catalog_by_emoji.get(emoji, ())
-    if not variants:
-        normalized = _normalize_emoji(emoji)
-        variants = next(
-            (ids for key, ids in _catalog_by_emoji.items()
-             if _normalize_emoji(key) == normalized),
-            (),
-        )
-    if not variants:
-        return None
-    preferred = _PREFERRED_EMOJI_IDS.get(emoji)
-    if index == 0 and preferred in _catalog_by_id:
-        return preferred
-    try:
-        return variants[index]
-    except IndexError:
-        return None
-
+    return PREMIUM_EMOJI_IDS.get(emoji)
 
 def premium_emoji(emoji: str, fallback: str | None = None, index: int = 0) -> str:
-    """Возвращает HTML-тег Telegram Premium Emoji или обычный emoji."""
     emoji_id = premium_emoji_id(emoji, index)
+    symbol = fallback if fallback is not None else emoji
     if not emoji_id:
-        return fallback if fallback is not None else emoji
-    safe_fallback = fallback if fallback is not None else emoji
-    return f'<tg-emoji emoji-id="{emoji_id}">{safe_fallback}</tg-emoji>'
-
-
-def get_premium_emoji_ids(emoji: str | None = None) -> list[str]:
-    """Список всех ID или всех вариантов указанного символа."""
-    if emoji is not None:
-        return list(_catalog_by_emoji.get(emoji, ()))
-    return list(_catalog_by_id)
-
-
-def get_premium_emoji_catalog() -> dict[str, list[str]]:
-    """Копия каталога: символ -> список custom_emoji_id."""
-    return {emoji: list(ids) for emoji, ids in _catalog_by_emoji.items()}
-
+        return symbol
+    return f'<tg-emoji emoji-id="{emoji_id}">{symbol}</tg-emoji>'
 
 def premium_emoji_catalog_status() -> str:
-    if _catalog_loaded:
-        return f"загружено {len(_catalog_by_id)} ID из @{EMOJI_SET_NAME}"
-    if _catalog_error:
-        return f"недоступен: {_catalog_error}"
-    return "ещё не загружен"
-
-
-
-def _normalize_emoji(value: str) -> str:
-    """Normalize optional Unicode presentation selectors for emoji matching."""
-    return value.replace("\ufe0f", "").replace("\ufe0e", "")
-
-
-def _build_emoji_pattern():
-    import re
-    # Match both the exact sticker emoji and text variants without VS16/VS15.
-    keys = set(_catalog_by_emoji)
-    keys.update(_normalize_emoji(key) for key in _catalog_by_emoji)
-    ordered = sorted((key for key in keys if key), key=len, reverse=True)
-    return re.compile("|".join(re.escape(key) for key in ordered)) if ordered else None
-
-
-_emoji_pattern = None
-
-
-def _replace_html_text(text: str) -> str:
-    """Replace emoji in HTML text nodes, leaving tags and existing tg-emoji intact."""
-    global _emoji_pattern
-    if _emoji_pattern is None:
-        _emoji_pattern = _build_emoji_pattern()
-    if _emoji_pattern is None:
-        return text
-    import re
-    pieces = re.split(r"(<[^>]*>)", text)
-    inside_custom = False
-    for index, piece in enumerate(pieces):
-        if piece.startswith("<"):
-            tag = piece.lower()
-            if tag.startswith("<tg-emoji"):
-                inside_custom = True
-            elif tag.startswith("</tg-emoji"):
-                inside_custom = False
-            continue
-        if not inside_custom:
-            pieces[index] = _emoji_pattern.sub(
-                lambda match: f'<tg-emoji emoji-id="{premium_emoji_id(match.group(0))}">{match.group(0)}</tg-emoji>',
-                piece,
-            )
-    return "".join(pieces)
-
-
-def _utf16_length(value: str) -> int:
-    return len(value.encode("utf-16-le")) // 2
-
-
-def _replace_plain_text(text: str):
-    """Return original text plus Telegram custom_emoji entities."""
-    global _emoji_pattern
-    if _emoji_pattern is None:
-        _emoji_pattern = _build_emoji_pattern()
-    if _emoji_pattern is None:
-        return text, []
-    from aiogram.types import MessageEntity
-    entities = []
-    for match in _emoji_pattern.finditer(text):
-        emoji = match.group(0)
-        entities.append(MessageEntity(
-            type="custom_emoji",
-            offset=_utf16_length(text[:match.start()]),
-            length=_utf16_length(emoji),
-            custom_emoji_id=premium_emoji_id(emoji),
-        ))
-    return text, entities
-
+    return f"статические ID: {len(PREMIUM_EMOJI_IDS)}"
 
 def install_premium_emoji_middleware(bot: Any, vip_checker=None) -> None:
-    """Use Premium Emoji only in private chats of users with active VIP."""
+    """Не загружает набор. Только разрешает HTML-теги VIP и удаляет их для остальных."""
     from aiogram.client.session.middlewares.base import BaseRequestMiddleware
     import re
 
-    def _is_vip_private_chat(method) -> bool:
-        chat_id = getattr(method, "chat_id", None)
-        # Numeric strings are accepted by Bot API too; group/channel IDs are negative.
-        try:
-            chat_id = int(chat_id)
-        except (TypeError, ValueError):
-            return False
-        if chat_id <= 0 or vip_checker is None:
-            return False
-        try:
-            return bool(vip_checker(chat_id))
-        except Exception as exc:
-            print(f"[EMOJI] VIP check failed for {chat_id}: {exc}")
-            return False
-
-    def _strip_custom_tags(value: str) -> str:
-        return re.sub(r"<tg-emoji\b[^>]*>(.*?)</tg-emoji\s*>", r"\1", value, flags=re.IGNORECASE | re.DOTALL)
+    tag_re = re.compile(r'<tg-emoji\b[^>]*>(.*?)</tg-emoji\s*>', re.IGNORECASE | re.DOTALL)
 
     class PremiumEmojiRequestMiddleware(BaseRequestMiddleware):
         async def __call__(self, make_request, bot, method):
-            vip = _is_vip_private_chat(method)
+            chat_id = getattr(method, "chat_id", None)
+            try:
+                chat_id = int(chat_id)
+            except (TypeError, ValueError):
+                chat_id = 0
+            vip = bool(chat_id > 0 and vip_checker and vip_checker(chat_id))
 
-            for field, entities_field in (("text", "entities"), ("caption", "caption_entities")):
+            for field in ("text", "caption"):
                 value = getattr(method, field, None)
-                if not isinstance(value, str) or not value:
-                    continue
-
-                parse_mode = getattr(method, "parse_mode", None)
-                # aiogram uses Default("parse_mode") when no explicit parse mode was set.
-                is_default = parse_mode is None or parse_mode.__class__.__name__ == "Default"
-                parse_mode_value = str(parse_mode).lower() if not is_default else ""
-
-                if parse_mode_value in ("html", "parsemode.html"):
-                    setattr(method, field, _replace_html_text(value) if vip and _catalog_loaded else _strip_custom_tags(value))
-                elif is_default:
-                    current = list(getattr(method, entities_field, None) or [])
-                    if vip and _catalog_loaded:
-                        _, custom_entities = _replace_plain_text(value)
-                        current.extend(custom_entities)
-                    else:
-                        current = [entity for entity in current if getattr(entity, "type", None) != "custom_emoji"]
-                    if current or getattr(method, entities_field, None):
-                        setattr(method, entities_field, current)
-
+                if isinstance(value, str) and value:
+                    if not vip:
+                        setattr(method, field, tag_re.sub(r"\1", value))
             return await make_request(bot, method)
 
     bot.session.middleware.register(PremiumEmojiRequestMiddleware())
