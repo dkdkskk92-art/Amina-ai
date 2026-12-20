@@ -13790,8 +13790,6 @@ async def _db_backup_loop():
 # =====================================
 
 async def main():
-    await load_premium_emoji_catalog(bot)
-    print(f"[EMOJI] Каталог Premium Emoji: {premium_emoji_catalog_status()}")
     init_db()
     treasury_ensure()
     print("Бот запущен...")
