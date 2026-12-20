@@ -3870,7 +3870,7 @@ def build_bank_text_and_kb(user_id):
 
     # ─── Премиум только для VIP ───
     def e(emoji_id, fallback):
-        return _p(emoji_id, fallback) if vip else fallback
+        return _p(_legacy_id, fallback) if vip else fallback
 
     E_BANK  = e(PREM_BANK, "🏦")
     E_MONEY = e(PREM_MONEY, "💰")
