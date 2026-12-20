@@ -102,8 +102,6 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
 )
 
 from premium_emoji_catalog import (
-    load_premium_emoji_catalog,
-    premium_emoji_catalog_status,
     install_premium_emoji_middleware,
     premium_emoji,
 )
