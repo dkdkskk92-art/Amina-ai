@@ -38,6 +38,10 @@ async def load_premium_emoji_catalog(bot: Any) -> int:
         _catalog_by_emoji.update(by_emoji)
         _catalog_by_id.clear()
         _catalog_by_id.update(by_id)
+        # Rebuild the matcher after the catalog becomes available; otherwise an
+        # early pre-load request could cache an empty pattern permanently.
+        global _emoji_pattern
+        _emoji_pattern = None
         _catalog_loaded = True
         _catalog_error = None
         return len(_catalog_by_id)
