@@ -13058,7 +13058,7 @@ async def cmd_emoji_id(message: Message):
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
         await message.answer(
-            "Укажи ссылку на набор премиум-эмодзи.\\n"
+            "Укажи ссылку на набор премиум-эмодзи.\n"
             "Пример: <code>/emoji_id https://t.me/addemoji/TgAndroidIcons</code>",
             parse_mode="HTML",
         )
@@ -13104,10 +13104,10 @@ async def cmd_emoji_id(message: Message):
         return
 
     chunks = []
-    current = f"🎨 <b>{html.escape(sticker_set.title)}</b>\\n"
-    current += f"Найдено ID: <b>{len(found)}</b>\\n\\n"
+    current = f"🎨 <b>{html.escape(sticker_set.title)}</b>\n"
+    current += f"Найдено ID: <b>{len(found)}</b>\n\n"
     for index, (symbol, emoji_id) in enumerate(found, start=1):
-        line = f"<b>{index}.</b> {html.escape(symbol)} — <code>{emoji_id}</code>\\n"
+        line = f"<b>{index}.</b> {html.escape(symbol)} — <code>{emoji_id}</code>\n"
         if len(current) + len(line) > 3900:
             chunks.append(current)
             current = ""
