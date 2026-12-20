@@ -53,7 +53,7 @@ def premium_emoji_id(emoji: str, index: int = 0) -> str | None:
     if not variants:
         return None
     preferred = _PREFERRED_EMOJI_IDS.get(emoji)
-    if index == 0 and preferred in variants:
+    if index == 0 and preferred in _catalog_by_id:
         return preferred
     try:
         return variants[index]
