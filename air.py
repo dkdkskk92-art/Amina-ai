@@ -105,6 +105,7 @@ from premium_emoji_catalog import (
     load_premium_emoji_catalog,
     premium_emoji_catalog_status,
     install_premium_emoji_middleware,
+    premium_emoji,
 )
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
@@ -3481,7 +3482,9 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
     balance = get_balance(uid)
 
     # Премиум-эмодзи: только если И смотрящий, И цель — VIP
-    use_premium = is_vip_active(target_id) and is_vip_active(viewer_id)
+    # Premium Emoji зависят от того, кто просматривает профиль (получатель),
+    # а не от VIP-статуса владельца профиля.
+    use_premium = is_vip_active(viewer_id)
 
     PROFILE_PAGES = 3
     if page < 0:
@@ -5255,10 +5258,12 @@ PROFILE_PREMIUM = {
 
 
 def _pr(use_premium: bool, key: str) -> str:
-    """Возвращает премиум-эмодзи если use_premium=True, иначе обычный."""
-    emoji_id, fallback = PROFILE_PREMIUM.get(key, ("", "•"))
-    if use_premium and emoji_id:
-        return _p(emoji_id, fallback)
+    """Возвращает Premium Emoji из Telegram Android Icons для VIP-получателя."""
+    _legacy_id, fallback = PROFILE_PREMIUM.get(key, ("", "•"))
+    if use_premium:
+        # Используем тот же каталог и порядок вариантов, что и для остальных
+        # исходящих сообщений. Для 📊 закреплён проверенный ID из набора.
+        return premium_emoji(fallback, fallback=fallback)
     return fallback
 
 
