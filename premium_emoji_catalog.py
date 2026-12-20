@@ -159,10 +159,12 @@ def install_premium_emoji_middleware(bot: Any) -> None:
                     continue
 
                 parse_mode = getattr(method, "parse_mode", None)
-                parse_mode_value = str(parse_mode).lower() if parse_mode is not None else ""
+                # aiogram uses Default("parse_mode") when no explicit parse mode was set.
+                is_default = parse_mode is None or parse_mode.__class__.__name__ == "Default"
+                parse_mode_value = str(parse_mode).lower() if not is_default else ""
                 if parse_mode_value in ("html", "parsemode.html"):
                     setattr(method, field, _replace_html_text(value))
-                elif parse_mode is None:
+                elif is_default:
                     _, custom_entities = _replace_plain_text(value)
                     if custom_entities:
                         current = list(getattr(method, entities_field, None) or [])
