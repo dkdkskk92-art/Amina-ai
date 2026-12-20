@@ -1,0 +1,84 @@
+"""Общий каталог Telegram Premium Emoji из набора Telegram Android Icons.
+
+Каталог загружается через Telegram Bot API, поэтому в исходниках не требуется
+дублировать сотни custom_emoji_id. Дубликаты обычных символов сохраняются:
+одному символу может соответствовать несколько вариантов оформления.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
+
+EMOJI_SET_NAME = "TgAndroidIcons"
+_catalog_by_emoji: dict[str, list[str]] = defaultdict(list)
+_catalog_by_id: dict[str, str] = {}
+_catalog_loaded = False
+_catalog_error: str | None = None
+
+
+async def load_premium_emoji_catalog(bot: Any) -> int:
+    """Загружает все custom_emoji_id набора в память процесса."""
+    global _catalog_loaded, _catalog_error
+    try:
+        sticker_set = await bot.get_sticker_set(name=EMOJI_SET_NAME)
+        by_emoji: dict[str, list[str]] = defaultdict(list)
+        by_id: dict[str, str] = {}
+        for sticker in sticker_set.stickers:
+            emoji_id = getattr(sticker, "custom_emoji_id", None)
+            emoji = getattr(sticker, "emoji", None)
+            if emoji_id:
+                key = str(emoji_id)
+                by_id[key] = emoji or "▫️"
+                if emoji:
+                    by_emoji[emoji].append(key)
+        _catalog_by_emoji.clear()
+        _catalog_by_emoji.update(by_emoji)
+        _catalog_by_id.clear()
+        _catalog_by_id.update(by_id)
+        _catalog_loaded = True
+        _catalog_error = None
+        return len(_catalog_by_id)
+    except Exception as exc:
+        _catalog_error = str(exc)
+        print(f"[EMOJI] Не удалось загрузить набор {EMOJI_SET_NAME}: {exc}")
+        return 0
+
+
+def premium_emoji_id(emoji: str, index: int = 0) -> str | None:
+    """Возвращает ID варианта emoji; index позволяет выбрать другой дизайн."""
+    variants = _catalog_by_emoji.get(emoji, ())
+    if not variants:
+        return None
+    try:
+        return variants[index]
+    except IndexError:
+        return None
+
+
+def premium_emoji(emoji: str, fallback: str | None = None, index: int = 0) -> str:
+    """Возвращает HTML-тег Telegram Premium Emoji или обычный emoji."""
+    emoji_id = premium_emoji_id(emoji, index)
+    if not emoji_id:
+        return fallback if fallback is not None else emoji
+    safe_fallback = fallback if fallback is not None else emoji
+    return f'<tg-emoji emoji-id="{emoji_id}">{safe_fallback}</tg-emoji>'
+
+
+def get_premium_emoji_ids(emoji: str | None = None) -> list[str]:
+    """Список всех ID или всех вариантов указанного символа."""
+    if emoji is not None:
+        return list(_catalog_by_emoji.get(emoji, ()))
+    return list(_catalog_by_id)
+
+
+def get_premium_emoji_catalog() -> dict[str, list[str]]:
+    """Копия каталога: символ -> список custom_emoji_id."""
+    return {emoji: list(ids) for emoji, ids in _catalog_by_emoji.items()}
+
+
+def premium_emoji_catalog_status() -> str:
+    if _catalog_loaded:
+        return f"загружено {len(_catalog_by_id)} ID из @{EMOJI_SET_NAME}"
+    if _catalog_error:
+        return f"недоступен: {_catalog_error}"
+    return "ещё не загружен"
