@@ -321,7 +321,7 @@ def _p(emoji_id: str, fallback: str = "•") -> str:
 FALLBACK_PHOTO = "AgACAgIAAxkBAAOFayUqsMi5VxpeFSOp862hc45PiE8AAnoiaxuQ4ilJ9gH8ZlU33bEBAAMCAAN4AAM9BA"
 
 bot = Bot(token=TOKEN)
-install_premium_emoji_middleware(bot)
+install_premium_emoji_middleware(bot, vip_checker=is_vip_active)
 dp = Dispatcher()
 
 from group_features import install_group_features
