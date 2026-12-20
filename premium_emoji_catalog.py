@@ -157,8 +157,12 @@ def install_premium_emoji_middleware(bot: Any, vip_checker=None) -> None:
 
     def _is_vip_private_chat(method) -> bool:
         chat_id = getattr(method, "chat_id", None)
-        # Group/channel messages cannot be personalized per recipient.
-        if not isinstance(chat_id, int) or chat_id <= 0 or vip_checker is None:
+        # Numeric strings are accepted by Bot API too; group/channel IDs are negative.
+        try:
+            chat_id = int(chat_id)
+        except (TypeError, ValueError):
+            return False
+        if chat_id <= 0 or vip_checker is None:
             return False
         try:
             return bool(vip_checker(chat_id))
