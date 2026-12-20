@@ -12077,9 +12077,15 @@ async def cmd_setver(message: Message):
         await message.answer("⛔ Команда только для владельца")
         return
 
-    lines = message.text.split("\n", 1)
+    # Keep Telegram formatting and custom-emoji entities from the submitted changelog.
+    # aiogram's html_text converts incoming entities (bold, italic, links,
+    # underline, spoiler, custom emoji, etc.) into safe HTML markup.
+    raw_text = message.text or ""
+    html_text = message.html_text or raw_text
+    lines = raw_text.split("\n", 1)
+    html_lines = html_text.split("\n", 1)
     first_line = lines[0].strip()
-    body = lines[1].strip() if len(lines) > 1 else ""
+    body = html_lines[1].strip() if len(html_lines) > 1 else ""
 
     parts = first_line.split(maxsplit=1)
     if len(parts) < 2:
