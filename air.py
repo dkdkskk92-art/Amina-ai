@@ -5459,7 +5459,7 @@ def _pr(use_premium: bool, key: str) -> str:
     if use_premium:
         # Используем тот же каталог и порядок вариантов, что и для остальных
         # исходящих сообщений. Для 📊 закреплён проверенный ID из набора.
-        return _p(emoji_id, fallback)
+        return _p(_legacy_id, fallback)
     return fallback
 
 
