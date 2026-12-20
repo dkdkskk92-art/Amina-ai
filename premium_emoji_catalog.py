@@ -82,3 +82,93 @@ def premium_emoji_catalog_status() -> str:
     if _catalog_error:
         return f"недоступен: {_catalog_error}"
     return "ещё не загружен"
+
+
+
+def _build_emoji_pattern():
+    import re
+    keys = sorted(_catalog_by_emoji, key=len, reverse=True)
+    return re.compile("|".join(re.escape(key) for key in keys)) if keys else None
+
+
+_emoji_pattern = None
+
+
+def _replace_html_text(text: str) -> str:
+    """Replace emoji in HTML text nodes, leaving tags and existing tg-emoji intact."""
+    global _emoji_pattern
+    if _emoji_pattern is None:
+        _emoji_pattern = _build_emoji_pattern()
+    if _emoji_pattern is None:
+        return text
+    import re
+    pieces = re.split(r"(<[^>]*>)", text)
+    inside_custom = False
+    for index, piece in enumerate(pieces):
+        if piece.startswith("<"):
+            tag = piece.lower()
+            if tag.startswith("<tg-emoji"):
+                inside_custom = True
+            elif tag.startswith("</tg-emoji"):
+                inside_custom = False
+            continue
+        if not inside_custom:
+            pieces[index] = _emoji_pattern.sub(
+                lambda match: f'<tg-emoji emoji-id="{_catalog_by_emoji[match.group(0)][0]}">{match.group(0)}</tg-emoji>',
+                piece,
+            )
+    return "".join(pieces)
+
+
+def _utf16_length(value: str) -> int:
+    return len(value.encode("utf-16-le")) // 2
+
+
+def _replace_plain_text(text: str):
+    """Return original text plus Telegram custom_emoji entities."""
+    global _emoji_pattern
+    if _emoji_pattern is None:
+        _emoji_pattern = _build_emoji_pattern()
+    if _emoji_pattern is None:
+        return text, []
+    from aiogram.types import MessageEntity
+    entities = []
+    for match in _emoji_pattern.finditer(text):
+        emoji = match.group(0)
+        entities.append(MessageEntity(
+            type="custom_emoji",
+            offset=_utf16_length(text[:match.start()]),
+            length=_utf16_length(emoji),
+            custom_emoji_id=_catalog_by_emoji[emoji][0],
+        ))
+    return text, entities
+
+
+def install_premium_emoji_middleware(bot: Any) -> None:
+    """Apply custom-emoji entities to outgoing Bot API text and captions."""
+    from aiogram.client.session.middlewares.base import BaseRequestMiddleware
+
+    class PremiumEmojiRequestMiddleware(BaseRequestMiddleware):
+        async def __call__(self, make_request, bot, method):
+            if not _catalog_loaded:
+                return await make_request(bot, method)
+
+            for field, entities_field in (("text", "entities"), ("caption", "caption_entities")):
+                value = getattr(method, field, None)
+                if not isinstance(value, str) or not value:
+                    continue
+
+                parse_mode = getattr(method, "parse_mode", None)
+                parse_mode_value = str(parse_mode).lower() if parse_mode is not None else ""
+                if parse_mode_value in ("html", "parsemode.html"):
+                    setattr(method, field, _replace_html_text(value))
+                elif parse_mode is None:
+                    _, custom_entities = _replace_plain_text(value)
+                    if custom_entities:
+                        current = list(getattr(method, entities_field, None) or [])
+                        current.extend(custom_entities)
+                        setattr(method, entities_field, current)
+
+            return await make_request(bot, method)
+
+    bot.session.middleware.register(PremiumEmojiRequestMiddleware())
