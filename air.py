@@ -475,9 +475,13 @@ def install_emoji_request_middleware(bot):
                 chat_id = 0
             vip = bool(chat_id > 0 and is_vip_active(chat_id))
 
+            parse_mode = getattr(method, "parse_mode", None)
+            parse_mode_name = getattr(parse_mode, "value", parse_mode)
+            supports_html = str(parse_mode_name).upper() == "HTML"
+
             for field in ("text", "caption"):
                 value = getattr(method, field, None)
-                if isinstance(value, str) and value:
+                if isinstance(value, str) and value and (supports_html or "<tg-emoji" in value):
                     if vip:
                         # Не оборачиваем повторно уже размеченные фрагменты HTML.
                         parts = re.split(r'(<tg-emoji\b[^>]*>.*?</tg-emoji\s*>)', value, flags=re.DOTALL)
