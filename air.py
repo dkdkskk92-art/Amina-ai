@@ -7,6 +7,7 @@ import html
 import os
 import asyncio
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
@@ -13040,6 +13041,83 @@ async def cmd_getemoji(message: Message):
         )
 
     await message.answer("\n".join(lines), parse_mode="HTML")
+
+
+# =====================================
+#  ПОЛУЧЕНИЕ ID ПРЕМИУМ-ЭМОДЗИ ИЗ НАБОРА
+# =====================================
+@dp.message(Command("emoji_id"))
+async def cmd_emoji_id(message: Message):
+    log_cmd("🎨 /emoji_id", message)
+
+    user_id = message.from_user.id
+    if not is_main_owner(user_id) and not is_owner(user_id):
+        await message.answer("⛔ Эта команда доступна только владельцу.")
+        return
+
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        await message.answer(
+            "Укажи ссылку на набор премиум-эмодзи.\\n"
+            "Пример: <code>/emoji_id https://t.me/addemoji/TgAndroidIcons</code>",
+            parse_mode="HTML",
+        )
+        return
+
+    raw_link = parts[1].strip()
+    try:
+        parsed = urlparse(raw_link if "://" in raw_link else "https://" + raw_link)
+        host = (parsed.hostname or "").lower()
+        path_parts = [part for part in parsed.path.split("/") if part]
+        if host not in {"t.me", "telegram.me", "www.t.me", "www.telegram.me"}:
+            raise ValueError("Нужна ссылка Telegram.")
+        if len(path_parts) != 2 or path_parts[0].lower() != "addemoji":
+            raise ValueError("Ожидается ссылка вида https://t.me/addemoji/НазваниеНабора.")
+        set_name = path_parts[1]
+        if not set_name or not set_name.replace("_", "").isalnum():
+            raise ValueError("Некорректное название набора.")
+    except ValueError as exc:
+        await message.answer(f"❌ {html.escape(str(exc))}")
+        return
+
+    status = await message.answer("⏳ Получаю набор и собираю ID премиум-эмодзи…")
+    try:
+        sticker_set = await bot.get_sticker_set(name=set_name)
+    except Exception:
+        await status.edit_text(
+            "❌ Не удалось получить набор. Проверь ссылку и убедись, что Telegram Bot API "
+            "позволяет получить этот набор."
+        )
+        return
+
+    if getattr(sticker_set, "sticker_type", None) != "custom_emoji":
+        await status.edit_text("❌ По этой ссылке найден набор, который не является набором премиум-эмодзи.")
+        return
+
+    found = [
+        (getattr(sticker, "emoji", None) or "▫️", sticker.custom_emoji_id)
+        for sticker in sticker_set.stickers
+        if getattr(sticker, "custom_emoji_id", None)
+    ]
+    if not found:
+        await status.edit_text("В наборе не найдено доступных custom_emoji_id.")
+        return
+
+    chunks = []
+    current = f"🎨 <b>{html.escape(sticker_set.title)}</b>\\n"
+    current += f"Найдено ID: <b>{len(found)}</b>\\n\\n"
+    for index, (symbol, emoji_id) in enumerate(found, start=1):
+        line = f"<b>{index}.</b> {html.escape(symbol)} — <code>{emoji_id}</code>\\n"
+        if len(current) + len(line) > 3900:
+            chunks.append(current)
+            current = ""
+        current += line
+    if current:
+        chunks.append(current)
+
+    await status.delete()
+    for chunk in chunks:
+        await message.answer(chunk, parse_mode="HTML")
 
 @dp.message(Command("own"))
 async def cmd_own(message: Message):
