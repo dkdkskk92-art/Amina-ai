@@ -18,6 +18,16 @@ async def main():
     from air import bot, dp
     from api import app
 
+    # run.py is the production entrypoint on Bothost. Load the Premium Emoji
+    # catalog here (air.main() is not used by this unified API + polling runner).
+    loaded_emoji_ids = await air.load_premium_emoji_catalog(bot)
+    print(
+        f"[EMOJI] Каталог Premium Emoji: "
+        f"{air.premium_emoji_catalog_status()} "
+        f"(получено при запуске: {loaded_emoji_ids})",
+        flush=True,
+    )
+
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(
