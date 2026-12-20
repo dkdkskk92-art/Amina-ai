@@ -55,6 +55,13 @@ def premium_emoji_id(emoji: str, index: int = 0) -> str | None:
     """Возвращает ID варианта emoji; index позволяет выбрать другой дизайн."""
     variants = _catalog_by_emoji.get(emoji, ())
     if not variants:
+        normalized = _normalize_emoji(emoji)
+        variants = next(
+            (ids for key, ids in _catalog_by_emoji.items()
+             if _normalize_emoji(key) == normalized),
+            (),
+        )
+    if not variants:
         return None
     preferred = _PREFERRED_EMOJI_IDS.get(emoji)
     if index == 0 and preferred in _catalog_by_id:
@@ -95,10 +102,18 @@ def premium_emoji_catalog_status() -> str:
 
 
 
+def _normalize_emoji(value: str) -> str:
+    """Normalize optional Unicode presentation selectors for emoji matching."""
+    return value.replace("\\ufe0f", "").replace("\\ufe0e", "")
+
+
 def _build_emoji_pattern():
     import re
-    keys = sorted(_catalog_by_emoji, key=len, reverse=True)
-    return re.compile("|".join(re.escape(key) for key in keys)) if keys else None
+    # Match both the exact sticker emoji and text variants without VS16/VS15.
+    keys = set(_catalog_by_emoji)
+    keys.update(_normalize_emoji(key) for key in _catalog_by_emoji)
+    ordered = sorted((key for key in keys if key), key=len, reverse=True)
+    return re.compile("|".join(re.escape(key) for key in ordered)) if ordered else None
 
 
 _emoji_pattern = None
