@@ -463,7 +463,8 @@ def install_emoji_request_middleware(bot):
     import re
     from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 
-    tag_re = re.compile(r'<tg-emoji\\b[^>]*>(.*?)</tg-emoji\\s*>', re.IGNORECASE | re.DOTALL)
+    tag_re = re.compile(r'<tg-emoji\b[^>]*>(.*?)</tg-emoji\s*>', re.IGNORECASE | re.DOTALL)
+    emoji_re = re.compile("|".join(re.escape(symbol) for symbol in sorted(EMOJI_IDS, key=len, reverse=True)))
 
     class PremiumEmojiRequestMiddleware(BaseRequestMiddleware):
         async def __call__(self, make_request, bot, method):
@@ -478,18 +479,17 @@ def install_emoji_request_middleware(bot):
                 value = getattr(method, field, None)
                 if isinstance(value, str) and value:
                     if vip:
-                        # Оборачиваем только известные символы, не трогая уже размеченные.
-                        value = re.sub(
-                            r'(<tg-emoji\\b[^>]*>.*?</tg-emoji\\s*>)|([\\U0001F300-\\U0001FAFF][\\ufe0e\\ufe0f]?)',
-                            lambda m: m.group(1) or (
-                                f'<tg-emoji emoji-id="{EMOJI_IDS[m.group(2)]}">{m.group(2)}</tg-emoji>'
-                                if m.group(2) in EMOJI_IDS else m.group(2)
-                            ),
-                            value,
-                            flags=re.DOTALL,
+                        # Не оборачиваем повторно уже размеченные фрагменты HTML.
+                        parts = re.split(r'(<tg-emoji\b[^>]*>.*?</tg-emoji\s*>)', value, flags=re.DOTALL)
+                        value = "".join(
+                            part if part.startswith("<tg-emoji") else emoji_re.sub(
+                                lambda match: f'<tg-emoji emoji-id="{EMOJI_IDS[match.group(0)]}">{match.group(0)}</tg-emoji>',
+                                part,
+                            )
+                            for part in parts
                         )
                     else:
-                        value = tag_re.sub(r"\\1", value)
+                        value = tag_re.sub(r"\1", value)
                     setattr(method, field, value)
 
             markup = getattr(method, "reply_markup", None)
