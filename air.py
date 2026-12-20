@@ -101,6 +101,8 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     WARN_LIMIT, WARN_BAN_DAYS,
 )
 
+from premium_emoji_catalog import load_premium_emoji_catalog, premium_emoji_catalog_status
+
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 if not TOKEN:
     raise RuntimeError("Не задан BOT_TOKEN — добавь токен основного Telegram-бота в переменные окружения.")
@@ -13772,6 +13774,8 @@ async def _db_backup_loop():
 # =====================================
 
 async def main():
+    await load_premium_emoji_catalog(bot)
+    print(f"[EMOJI] Каталог Premium Emoji: {premium_emoji_catalog_status()}")
     init_db()
     treasury_ensure()
     print("Бот запущен...")
