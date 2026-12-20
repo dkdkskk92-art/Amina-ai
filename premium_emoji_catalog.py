@@ -15,6 +15,9 @@ _catalog_by_id: dict[str, str] = {}
 _catalog_loaded = False
 _catalog_error: str | None = None
 
+# Verified statistics icon from Telegram Android Icons.
+_PREFERRED_EMOJI_IDS = {"📊": "5913702317667913862"}
+
 
 async def load_premium_emoji_catalog(bot: Any) -> int:
     """Загружает все custom_emoji_id набора в память процесса."""
@@ -49,6 +52,9 @@ def premium_emoji_id(emoji: str, index: int = 0) -> str | None:
     variants = _catalog_by_emoji.get(emoji, ())
     if not variants:
         return None
+    preferred = _PREFERRED_EMOJI_IDS.get(emoji)
+    if index == 0 and preferred in variants:
+        return preferred
     try:
         return variants[index]
     except IndexError:
@@ -114,7 +120,7 @@ def _replace_html_text(text: str) -> str:
             continue
         if not inside_custom:
             pieces[index] = _emoji_pattern.sub(
-                lambda match: f'<tg-emoji emoji-id="{_catalog_by_emoji[match.group(0)][0]}">{match.group(0)}</tg-emoji>',
+                lambda match: f'<tg-emoji emoji-id="{premium_emoji_id(match.group(0))}">{match.group(0)}</tg-emoji>',
                 piece,
             )
     return "".join(pieces)
@@ -139,7 +145,7 @@ def _replace_plain_text(text: str):
             type="custom_emoji",
             offset=_utf16_length(text[:match.start()]),
             length=_utf16_length(emoji),
-            custom_emoji_id=_catalog_by_emoji[emoji][0],
+            custom_emoji_id=premium_emoji_id(emoji),
         ))
     return text, entities
 
