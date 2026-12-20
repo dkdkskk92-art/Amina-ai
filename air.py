@@ -101,7 +101,11 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     WARN_LIMIT, WARN_BAN_DAYS,
 )
 
-from premium_emoji_catalog import load_premium_emoji_catalog, premium_emoji_catalog_status
+from premium_emoji_catalog import (
+    load_premium_emoji_catalog,
+    premium_emoji_catalog_status,
+    install_premium_emoji_middleware,
+)
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 if not TOKEN:
@@ -317,6 +321,7 @@ def _p(emoji_id: str, fallback: str = "•") -> str:
 FALLBACK_PHOTO = "AgACAgIAAxkBAAOFayUqsMi5VxpeFSOp862hc45PiE8AAnoiaxuQ4ilJ9gH8ZlU33bEBAAMCAAN4AAM9BA"
 
 bot = Bot(token=TOKEN)
+install_premium_emoji_middleware(bot)
 dp = Dispatcher()
 
 from group_features import install_group_features
