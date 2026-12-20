@@ -171,7 +171,7 @@ def install_premium_emoji_middleware(bot: Any, vip_checker=None) -> None:
             return False
 
     def _strip_custom_tags(value: str) -> str:
-        return re.sub(r"<tg-emoji\\b[^>]*>(.*?)</tg-emoji\\s*>", r"\\1", value, flags=re.IGNORECASE | re.DOTALL)
+        return re.sub(r"<tg-emoji\b[^>]*>(.*?)</tg-emoji\s*>", r"\1", value, flags=re.IGNORECASE | re.DOTALL)
 
     class PremiumEmojiRequestMiddleware(BaseRequestMiddleware):
         async def __call__(self, make_request, bot, method):
