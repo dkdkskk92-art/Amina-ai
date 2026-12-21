@@ -53,6 +53,9 @@
             transition: opacity 0.3s ease, transform 0.3s ease;
         }
 
+        /* Небольшой верхний отступ: основной профиль расположен ниже */
+        #screen-profile { padding-top: 72px; }
+
         .fade-in {
             animation: fadeIn 0.3s ease-out forwards;
         }
@@ -263,6 +266,7 @@
                 <h4>🎨 Тема оформления</h4>
                 <button class="theme-btn" id="theme-btn-settings" onclick="toggleThemeSettings()">🌙 Тёмная</button>
             </div>
+            <button class="btn" style="margin-top:14px;" onclick="openRules()">📜 Правила бота и группы</button>
         </div>
         <div class="card" style="text-align: center; padding: 20px;">
             <p style="color:var(--text-muted); font-size:13px; margin: 0;">Версия приложения: 1.2.3</p>
@@ -525,8 +529,6 @@
                 `;
             }
 
-            let rulesBtn = `<button class="btn" id="btn-rules" style="margin-top: 10px; background: #8B7D73;" onclick="openRules()">📜 Правила бота и группы</button>`;
-
             document.getElementById('screen-profile').innerHTML = `
                 <div class="card profile-header">
                     <div class="${avatarClass}">${avatarContent}</div>
@@ -548,7 +550,6 @@
                     <div class="stat-item"><div class="stat-value">${data.streak}/7</div><div class="stat-label">🔥 Стрик</div></div>
                 </div>
                 ${wheelHtml}
-                ${rulesBtn}
             `;
         }
 
