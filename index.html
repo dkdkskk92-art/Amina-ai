@@ -38,17 +38,56 @@
         body {
             margin: 0; padding: 15px; padding-bottom: 90px;
             font-family: 'Nunito', sans-serif; color: var(--text-main);
-            background-color: #1a1a2e;
-            background-image: var(--bg-image) !important;
-            background-repeat: no-repeat;
-            background-size: cover;
-            background-position: center top;
-            background-attachment: scroll;
-            background-color: #08264f;
+            background: #08264f;
+            position: relative;
             min-height: 100vh; box-sizing: border-box;
             transition: color 0.3s ease;
             overflow-x: hidden; 
             touch-action: pan-y; /* Разрешаем скролл вверх-вниз, но обрабатываем свайпы влево-вправо */
+        }
+
+        /* Отдельный неподвижный слой: фон не прокручивается вместе со страницей */
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            pointer-events: none;
+            background-image: var(--bg-image);
+            background-repeat: no-repeat;
+            background-size: cover;
+            background-position: center center;
+            transform: translateZ(0);
+        }
+
+        /* Мягкое мерцание снега и огней поверх неподвижного изображения */
+        body::after {
+            content: "❄";
+            position: fixed;
+            top: -30px;
+            left: 7%;
+            z-index: 0;
+            pointer-events: none;
+            color: rgba(255,255,255,.55);
+            font-size: 22px;
+            text-shadow: 18vw 22vh 0 rgba(255,255,255,.35), 43vw 8vh 0 rgba(255,255,255,.28), 68vw 28vh 0 rgba(255,255,255,.3), 88vw 12vh 0 rgba(255,255,255,.24);
+            animation: snowDrift 22s linear infinite, snowTwinkle 3.8s ease-in-out infinite;
+        }
+        @keyframes snowDrift {
+            from { transform: translate3d(0,-5px,0) rotate(0deg); }
+            to { transform: translate3d(12px,105vh,0) rotate(160deg); }
+        }
+        @keyframes snowTwinkle {
+            0%, 100% { opacity: .35; filter: brightness(.9); }
+            50% { opacity: .85; filter: brightness(1.25); }
+        }
+        body[data-theme="dark"]::after {
+            content: "✦";
+            color: rgba(226,194,118,.55);
+            text-shadow: 18vw 22vh 0 rgba(226,194,118,.34), 43vw 8vh 0 rgba(226,194,118,.28), 68vw 28vh 0 rgba(226,194,118,.3), 88vw 12vh 0 rgba(226,194,118,.24);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            body::after { animation: none; }
         }
 
         /* Плавное появление контента */
@@ -117,23 +156,7 @@
             0%, 100% { filter: brightness(1); }
             50% { filter: brightness(1.16); }
         }
-        body::after {
-            content: "❄";
-            position: fixed; top: -35px; left: 8%;
-            color: rgba(255,255,255,0.42); font-size: 24px;
-            pointer-events: none; z-index: 0;
-            text-shadow: 18vw 22vh 0 rgba(255,255,255,0.35), 43vw 8vh 0 rgba(255,255,255,0.28), 68vw 28vh 0 rgba(255,255,255,0.3), 88vw 12vh 0 rgba(255,255,255,0.24);
-            animation: snowDrift 18s linear infinite;
-        }
-        @keyframes snowDrift {
-            from { transform: translateY(-10px) rotate(0deg); }
-            to { transform: translateY(110vh) rotate(180deg); }
-        }
-        body[data-theme="dark"]::after {
-            content: "✦";
-            color: rgba(226, 194, 118, 0.48);
-            text-shadow: 18vw 22vh 0 rgba(226,194,118,0.34), 43vw 8vh 0 rgba(226,194,118,0.28), 68vw 28vh 0 rgba(226,194,118,0.3), 88vw 12vh 0 rgba(226,194,118,0.24);
-        }
+
         .user-info { text-align: right; flex-grow: 1; margin-left: 15px; }
         .user-info h2 { margin: 0 0 4px 0; font-size: 24px; font-weight: 800; line-height: 1.2; }
         .level { font-size: 14px; color: var(--text-muted); font-weight: 600; margin-bottom: 8px; }
@@ -221,8 +244,8 @@
         .case-grid { font-size: 32px; line-height: 1.5; margin: 15px 0; }
         .casino-slots { font-size: 40px; margin: 20px 0; display: flex; justify-content: space-around;}
 
-        .rules-tabs { display: flex; gap: 10px; margin-bottom: 15px; }
-        .rules-tab { flex: 1; padding: 12px; text-align: center; font-weight: 800; font-size: 15px; background: rgba(255,255,255,0.1); border-radius: 16px; cursor: pointer; border: 1px solid var(--card-border); transition: all 0.2s; }
+        .rules-tabs { display: flex; flex-direction: column; width: 100%; gap: 10px; margin: 18px 0 0; }
+        .rules-tab { display: block; width: 100%; min-height: 54px; box-sizing: border-box; padding: 13px 15px; text-align: center; white-space: normal; line-height: 1.25; font-weight: 800; font-size: 15px; background: rgba(255,255,255,0.1); border-radius: 16px; cursor: pointer; border: 1px solid var(--card-border); transition: all 0.2s; }
         .rules-tab.active { background: var(--accent); color: white; box-shadow: var(--shadow); }
         .rules-item { background: rgba(255, 255, 255, 0.1); border-radius: 16px; margin-bottom: 10px; border: 1px solid var(--card-border); overflow: hidden; }
         .rules-header { padding: 15px; font-weight: 800; font-size: 16px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
@@ -299,9 +322,9 @@
             <button class="btn" style="margin-bottom:12px;" onclick="closeRules()">← Назад</button>
             <h2 style="margin:0;">📜 Правила</h2>
             <p style="color:var(--text-muted);font-size:13px;">Правила бота и группы</p>
-            <div style="display:flex;gap:8px;">
-                <button class="theme-btn active" id="tab-bot" onclick="switchRules('bot')">🤖 Бот</button>
-                <button class="theme-btn" id="tab-group" onclick="switchRules('group')">💬 Группа</button>
+            <div class="rules-tabs" role="group" aria-label="Выбор правил">
+                <button class="theme-btn rules-tab active" id="tab-bot" onclick="switchRules('bot')">🤖 Правила бота «Амина»</button>
+                <button class="theme-btn rules-tab" id="tab-group" onclick="switchRules('group')">💬 Правила группы «Избранные»</button>
             </div>
         </div>
         <div class="card" id="rules-list"></div>
