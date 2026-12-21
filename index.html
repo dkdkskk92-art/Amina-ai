@@ -15,7 +15,7 @@
             --card-border: rgba(205, 231, 246, 0.82);
             --accent: #5BADD4;
             --accent-hover: #368DBA;
-            --bg-image: url('https://raw.githubusercontent.com/dkdkskk92-art/Amina-ai/main/images/file_0000000002d081f48dd8aa4d0870fdfa.png');
+            --bg-image: url('https://raw.githubusercontent.com/dkdkskk92-art/Amina-ai/main/images/file_0000000002d081f48dd8aa4d0870fdfa.png?v=2');
             --shadow: 0 8px 32px rgba(61, 126, 164, 0.18);
             --nav-bg: rgba(239, 249, 255, 0.72);
             --vip-glow: rgba(105, 207, 255, 0.88);
@@ -29,7 +29,7 @@
             --card-border: rgba(194, 164, 91, 0.32);
             --accent: #D8B86A;
             --accent-hover: #B99648;
-            --bg-image: url('https://raw.githubusercontent.com/dkdkskk92-art/Amina-ai/main/images/file_0000000002d081f48dd8aa4d0870fdfa.png');
+            --bg-image: url('https://raw.githubusercontent.com/dkdkskk92-art/Amina-ai/main/images/file_0000000002d081f48dd8aa4d0870fdfa.png?v=2');
             --shadow: 0 8px 32px rgba(0, 0, 0, 0.48);
             --nav-bg: rgba(8, 34, 27, 0.82);
             --vip-glow: rgba(231, 190, 91, 0.9);
@@ -39,8 +39,12 @@
             margin: 0; padding: 15px; padding-bottom: 90px;
             font-family: 'Nunito', sans-serif; color: var(--text-main);
             background-color: #1a1a2e;
-            background-image: var(--bg-image);
-            background-size: cover; background-position: center; background-attachment: fixed;
+            background-image: var(--bg-image) !important;
+            background-repeat: no-repeat;
+            background-size: cover;
+            background-position: center top;
+            background-attachment: scroll;
+            background-color: #08264f;
             min-height: 100vh; box-sizing: border-box;
             transition: color 0.3s ease;
             overflow-x: hidden; 
