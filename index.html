@@ -136,6 +136,25 @@
             transition: background 0.3s ease, border 0.3s ease;
         }
 
+        /* Лёгкое движение самих интерфейсных карточек — фон остаётся неподвижным */
+        .app-container > .card,
+        .app-container .item-card {
+            animation: glassCardFloat 7s ease-in-out infinite;
+            will-change: transform;
+        }
+        .app-container > .card:nth-child(2n) { animation-delay: -2.3s; }
+        .app-container > .card:nth-child(3n) { animation-delay: -4.6s; }
+        .app-container .item-card:nth-child(2n) { animation-delay: -1.7s; }
+        .app-container .item-card:nth-child(3n) { animation-delay: -3.4s; }
+        @keyframes glassCardFloat {
+            0%, 100% { transform: translate3d(0, 0, 0); }
+            50% { transform: translate3d(0, -2px, 0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .app-container > .card,
+            .app-container .item-card { animation: none; will-change: auto; }
+        }
+
         .profile-header { display: flex; align-items: center; justify-content: space-between; }
         .avatar {
             width: 100px; height: 100px; border-radius: 50%;
