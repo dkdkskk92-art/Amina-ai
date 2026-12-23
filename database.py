@@ -563,6 +563,20 @@ def get_user(user_id: int):
     return row
 
 
+def get_user_by_custom_id(custom_id: int):
+    """Возвращает строку пользователя по внутреннему ID бота."""
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT user_id, username, full_name, msg_count, vip_until, last_daily, custom_id, registered_at "
+        "FROM users WHERE custom_id = %s",
+        (custom_id,)
+    )
+    row = cur.fetchone()
+    release_conn(conn)
+    return row
+
+
 # =====================================
 #  ПЛАТЕЖИ (TELEGRAM STARS)
 # =====================================
@@ -3227,8 +3241,10 @@ def _get_achievement_value(user_id: int, field: str) -> int:
         return get_daily_streak(user_id)
 
     if field == "top_rank":
+        # Нулевой баланс не считается первым местом: новый аккаунт не должен
+        # получать достижение только потому, что он единственный в рейтинге.
         rank = get_user_rank(user_id)
-        return 1 if rank == 1 else 999999
+        return 1 if rank == 1 and get_balance(user_id) > 0 else 999999
 
     if field == "marriage_days":
         if not is_married(user_id):
