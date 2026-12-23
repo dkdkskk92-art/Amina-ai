@@ -20,7 +20,7 @@ TZ = ZoneInfo("Asia/Krasnoyarsk")
 router = Router(name="group_features")
 URL_RE = re.compile(r"(?i)(?:https?://|www\.)[^\s<>]+|(?:t\.me|telegram\.me)/[^\s<>]+|@[A-Za-z0-9_]{5,32}")
 USERNAME_RE = re.compile(r"^@?([A-Za-z0-9_]{5,32})$")
-PROFANITY_ROOTS = ("блять", "бляд", "сук", "хуй", "пизд", "еб", "муд", "гандон", "шлюх")
+PROFANITY_ROOTS = ("блять", "бляд", "сук", "хуй", "пизд", "еба", "ебу", "еби", "ебл", "ебн", "мудил", "мудоз", "муден", "гандон", "шлюх", "залуп", "манда", "говн", "дерьм")
 LATIN_LOOKALIKES = str.maketrans({
     "a": "а", "c": "с", "e": "е", "k": "к", "m": "м",
     "o": "о", "p": "р", "t": "т", "x": "х", "y": "у",
@@ -104,6 +104,7 @@ def has_profanity_mark(user_id: int) -> bool:
 def _contains_profanity(value: str) -> bool:
     normalized = unicodedata.normalize("NFKC", value or "").casefold().replace("ё", "е")
     normalized = normalized.translate(LATIN_LOOKALIKES)
+    normalized = re.sub(r"[^а-яa-z\\s]", "", normalized)
     words = re.findall(r"[а-яa-z]+", normalized)
     roots = tuple(root.replace("ё", "е") for root in PROFANITY_ROOTS)
     for word in words:
