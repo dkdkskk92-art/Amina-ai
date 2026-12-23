@@ -4201,6 +4201,262 @@ START_PHOTO = "AgACAgIAAxkBAAIMWWrOF8WYyyI6YFFdt1voAAGprg0H-AACNB9rG471cUotKqhmO
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://bot-1793434826-8925-ayzen.bothost.tech/?v=2").strip()
 CHANNEL_URL = "https://t.me/updatesAmina"
 
+
+# =====================================
+#  ПРЕДЛОЖЕНИЯ ПОЛЬЗОВАТЕЛЕЙ (/idea)
+# =====================================
+
+def _idea_db_init():
+    conn = get_conn()
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_ideas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                custom_id INTEGER,
+                username TEXT,
+                user_link TEXT NOT NULL,
+                idea_text TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'draft'
+            )
+        """)
+        conn.commit()
+    finally:
+        release_conn(conn)
+
+
+def _idea_create_draft(user_id: int, custom_id: int, username: str, user_link: str,
+                       idea_text: str, created_at: str) -> int:
+    _idea_db_init()
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO user_ideas (user_id, custom_id, username, user_link, idea_text, created_at, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'draft')",
+            (user_id, custom_id, username, user_link, idea_text, created_at),
+        )
+        idea_id = cur.lastrowid
+        conn.commit()
+        return int(idea_id)
+    finally:
+        release_conn(conn)
+
+
+def _idea_get(idea_id: int):
+    _idea_db_init()
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT id, user_id, custom_id, username, user_link, idea_text, created_at, status "
+            "FROM user_ideas WHERE id = ?",
+            (idea_id,),
+        )
+        return cur.fetchone()
+    finally:
+        release_conn(conn)
+
+
+def _idea_set_status(idea_id: int, expected_status: str, new_status: str) -> bool:
+    _idea_db_init()
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE user_ideas SET status = ? WHERE id = ? AND status = ?",
+            (new_status, idea_id, expected_status),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        release_conn(conn)
+
+
+@dp.message(Command("idea"))
+async def cmd_idea(message: Message):
+    if not message.from_user:
+        return
+
+    parts = (message.text or "").split(maxsplit=1)
+    idea_text = parts[1].strip() if len(parts) > 1 else ""
+    if not idea_text:
+        await message.answer(
+            "💡 <b>Предложить идею</b>\n\n"
+            "Напиши команду и на следующей строке опиши свою идею:\n"
+            "<code>/idea</code>\n"
+            "<code>Текст твоей идеи</code>",
+            parse_mode="HTML",
+        )
+        return
+    if len(idea_text) > 3000:
+        await message.answer("❌ Идея слишком длинная. Максимум — 3000 символов.")
+        return
+
+    user = message.from_user
+    ensure_user(user)
+    user_data = get_user(user.id)
+    custom_id = user_data[6] if user_data and user_data[6] is not None else 0
+    username = user.username or ""
+    if username:
+        user_link = f'<a href="https://t.me/{html.escape(username, quote=True)}">@{html.escape(username)}</a>'
+    else:
+        user_link = f'<a href="tg://user?id={user.id}">Открыть профиль</a>'
+
+    krasnoyarsk_tz = timezone(timedelta(hours=7))
+    created_at = datetime.now(krasnoyarsk_tz).strftime("%d.%m.%Y %H:%M:%S")
+    idea_id = _idea_create_draft(
+        user.id, custom_id, username, user_link, idea_text, created_at
+    )
+
+    safe_idea = html.escape(idea_text)
+    await message.answer(
+        "💡 <b>Твоя идея</b>\n\n"
+        f"{safe_idea}\n\n"
+        "Отправить её владельцу бота?",
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Отправить", callback_data=f"idea_confirm_{idea_id}"),
+                InlineKeyboardButton(text="❌ Отмена", callback_data=f"idea_cancel_{idea_id}"),
+            ]
+        ]),
+    )
+
+
+@dp.callback_query(F.data.startswith("idea_confirm_"))
+async def idea_confirm_callback(callback: CallbackQuery):
+    if not callback.from_user or not callback.message:
+        await callback.answer()
+        return
+    try:
+        idea_id = int(callback.data.rsplit("_", 1)[1])
+    except (ValueError, AttributeError):
+        await callback.answer("Некорректная заявка.", show_alert=True)
+        return
+
+    idea = _idea_get(idea_id)
+    if not idea or idea[1] != callback.from_user.id:
+        await callback.answer("Эта заявка тебе недоступна.", show_alert=True)
+        return
+    if idea[7] != "draft":
+        await callback.answer("Эта заявка уже обработана.", show_alert=True)
+        return
+    if not _idea_set_status(idea_id, "draft", "submitted"):
+        await callback.answer("Заявка уже обрабатывается.", show_alert=True)
+        return
+
+    admin_text = (
+        "💡 <b>Новая идея от пользователя</b>\n\n"
+        f"<b>Заявка:</b> <code>#{idea[0]}</code>\n"
+        f"<b>Id:</b> <code>{idea[2] if idea[2] is not None else '—'}</code>\n"
+        f"<b>Время:</b> <code>{html.escape(idea[6])}</code> (Красноярск)\n"
+        f"<b>Ссылка:</b> {idea[4]}\n\n"
+        "<b>Идея:</b>\n"
+        f"{html.escape(idea[5])}"
+    )
+    try:
+        await bot.send_message(
+            7564741700,
+            admin_text,
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="✅ Принять", callback_data=f"idea_accept_{idea_id}"),
+                    InlineKeyboardButton(text="❌ Отклонить", callback_data=f"idea_reject_{idea_id}"),
+                ]
+            ]),
+        )
+    except Exception:
+        _idea_set_status(idea_id, "submitted", "draft")
+        await callback.message.edit_text(
+            "⚠️ Не удалось отправить идею владельцу. Попробуй нажать «Отправить» ещё раз.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [
+                    InlineKeyboardButton(text="✅ Отправить", callback_data=f"idea_confirm_{idea_id}"),
+                    InlineKeyboardButton(text="❌ Отмена", callback_data=f"idea_cancel_{idea_id}"),
+                ]
+            ]),
+        )
+        await callback.answer("Не удалось доставить заявку.", show_alert=True)
+        return
+
+    await callback.message.edit_text("✅ <bИдея отправлена владельцу!</b>", parse_mode="HTML")
+    await callback.answer("Идея отправлена!")
+
+
+@dp.callback_query(F.data.startswith("idea_cancel_"))
+async def idea_cancel_callback(callback: CallbackQuery):
+    if not callback.from_user or not callback.message:
+        await callback.answer()
+        return
+    try:
+        idea_id = int(callback.data.rsplit("_", 1)[1])
+    except (ValueError, AttributeError):
+        await callback.answer("Некорректная заявка.", show_alert=True)
+        return
+
+    idea = _idea_get(idea_id)
+    if not idea or idea[1] != callback.from_user.id:
+        await callback.answer("Эта заявка тебе недоступна.", show_alert=True)
+        return
+    if not _idea_set_status(idea_id, "draft", "cancelled"):
+        await callback.answer("Заявка уже обработана.", show_alert=True)
+        return
+
+    await callback.message.edit_text("❌ <bОтправка идеи отменена.</b>", parse_mode="HTML")
+    await callback.answer("Отменено.")
+
+
+@dp.callback_query(F.data.startswith("idea_accept_") | F.data.startswith("idea_reject_"))
+async def idea_owner_decision_callback(callback: CallbackQuery):
+    if not callback.from_user or callback.from_user.id not in OWNER_IDS:
+        await callback.answer("Эта кнопка доступна только владельцу.", show_alert=True)
+        return
+    if not callback.message:
+        await callback.answer()
+        return
+
+    try:
+        action, idea_id_text = callback.data.rsplit("_", 1)
+        idea_id = int(idea_id_text)
+    except (ValueError, AttributeError):
+        await callback.answer("Некорректная заявка.", show_alert=True)
+        return
+
+    idea = _idea_get(idea_id)
+    if not idea or idea[7] != "submitted":
+        await callback.answer("Эта идея уже рассмотрена или не найдена.", show_alert=True)
+        return
+
+    accepted = action == "idea_accept"
+    new_status = "accepted" if accepted else "rejected"
+    if not _idea_set_status(idea_id, "submitted", new_status):
+        await callback.answer("Эта идея уже обрабатывается.", show_alert=True)
+        return
+
+    decision_text = "✅ Идея принята владельцем." if accepted else "❌ Идея отклонена владельцем."
+    old_text = callback.message.html_text or callback.message.text or ""
+    await callback.message.edit_text(
+        old_text + "\n\n<b>Решение:</b> " + decision_text,
+        parse_mode="HTML",
+        reply_markup=None,
+    )
+    try:
+        await bot.send_message(
+            idea[1],
+            "💡 <b>Результат рассмотрения идеи</b>\n\n"
+            + ("✅ Твою идею приняли! Спасибо за предложение." if accepted
+               else "❌ Твою идею отклонили. Спасибо, что поделился предложением."),
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+    await callback.answer("Решение сохранено.")
+
+
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     log_cmd("🚀 /start", message)
