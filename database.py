@@ -3241,10 +3241,10 @@ def _get_achievement_value(user_id: int, field: str) -> int:
         return get_daily_streak(user_id)
 
     if field == "top_rank":
-        # Нулевой баланс не считается первым местом: новый аккаунт не должен
-        # получать достижение только потому, что он единственный в рейтинге.
+        # Для достижения важно именно первое место и положительный баланс.
+        # Ноль означает, что условие пока не выполнено.
         rank = get_user_rank(user_id)
-        return 1 if rank == 1 and get_balance(user_id) > 0 else 999999
+        return 1 if rank == 1 and get_balance(user_id) > 0 else 0
 
     if field == "marriage_days":
         if not is_married(user_id):
