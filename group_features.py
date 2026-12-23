@@ -1,6 +1,7 @@
 import asyncio
 import html
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
@@ -19,6 +20,12 @@ TZ = ZoneInfo("Asia/Krasnoyarsk")
 router = Router(name="group_features")
 URL_RE = re.compile(r"(?i)(?:https?://|www\.)[^\s<>]+|(?:t\.me|telegram\.me)/[^\s<>]+|@[A-Za-z0-9_]{5,32}")
 USERNAME_RE = re.compile(r"^@?([A-Za-z0-9_]{5,32})$")
+PROFANITY_ROOTS = ("блять", "бляд", "сук", "хуй", "пизд", "еб", "муд", "гандон", "шлюх")
+LATIN_LOOKALIKES = str.maketrans({
+    "a": "а", "c": "с", "e": "е", "k": "к", "m": "м",
+    "o": "о", "p": "р", "t": "т", "x": "х", "y": "у",
+    "b": "в", "h": "н",
+})
 TG_DOMAINS = {"t.me", "www.t.me", "telegram.me", "www.telegram.me"}
 
 def _now():
@@ -50,6 +57,11 @@ def init_group_storage():
             ON group_message_events(group_id, created_at)""")
         cur.execute("""CREATE INDEX IF NOT EXISTS idx_group_events_user
             ON group_message_events(group_id, user_id, created_at)""")
+        cur.execute("""CREATE TABLE IF NOT EXISTS profanity_marks (
+            user_id INTEGER PRIMARY KEY,
+            group_id INTEGER NOT NULL,
+            marked_at TEXT NOT NULL
+        )""")
         cur.execute("""CREATE TABLE IF NOT EXISTS group_member_activity (
             group_id INTEGER NOT NULL,
             user_id INTEGER NOT NULL,
@@ -62,6 +74,44 @@ def init_group_storage():
         conn.commit()
     finally:
         release_conn(conn)
+
+def add_profanity_mark(user_id: int, group_id: int) -> bool:
+    """Ставит постоянную пометку один раз на пользователя."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT OR IGNORE INTO profanity_marks (user_id, group_id, marked_at) VALUES (%s, %s, %s)",
+            (int(user_id), int(group_id), _now().isoformat()),
+        )
+        created = cur.rowcount > 0
+        conn.commit()
+        return created
+    finally:
+        release_conn(conn)
+
+
+def has_profanity_mark(user_id: int) -> bool:
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM profanity_marks WHERE user_id=%s LIMIT 1", (int(user_id),))
+        return cur.fetchone() is not None
+    finally:
+        release_conn(conn)
+
+
+def _contains_profanity(value: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", value or "").casefold().replace("ё", "е")
+    normalized = normalized.translate(LATIN_LOOKALIKES)
+    words = re.findall(r"[а-яa-z]+", normalized)
+    roots = tuple(root.replace("ё", "е") for root in PROFANITY_ROOTS)
+    for word in words:
+        candidates = (word, word[::-1])
+        if any(root in candidate for root in roots for candidate in candidates):
+            return True
+    return False
+
 
 def _upsert_group(chat, member_count=None):
     now = _now().isoformat()
@@ -424,6 +474,21 @@ class GroupMessageMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
         if not isinstance(event, Message) or event.chat.type not in ("group", "supergroup"):
             return await handler(event, data)
+
+        # Антимат работает исключительно в указанной группе.
+        if event.chat.id == MODERATION_CHAT_ID and event.from_user and not event.from_user.is_bot:
+            message_text = event.text or event.caption or ""
+            if _contains_profanity(message_text):
+                try:
+                    add_profanity_mark(event.from_user.id, event.chat.id)
+                except Exception as e:
+                    print(f"[ANTIMAT] Ошибка сохранения пометки: {e}")
+                try:
+                    await event.delete()
+                except Exception as e:
+                    print(f"[ANTIMAT] Не удалось удалить сообщение: {e}")
+                return
+
         try:
             _upsert_group(event.chat)
             _record_message(event)
