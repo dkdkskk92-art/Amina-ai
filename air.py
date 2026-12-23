@@ -4385,7 +4385,7 @@ async def idea_confirm_callback(callback: CallbackQuery):
         await callback.answer("Не удалось доставить заявку.", show_alert=True)
         return
 
-    await callback.message.edit_text("✅ <bИдея отправлена владельцу!</b>", parse_mode="HTML")
+    await callback.message.edit_text("✅ <b>Идея отправлена владельцу!</b>", parse_mode="HTML")
     await callback.answer("Идея отправлена!")
 
 
@@ -4451,8 +4451,8 @@ async def idea_owner_ban7_callback(callback: CallbackQuery):
         until_dt = datetime.fromisoformat(banned_until)
         await bot.send_message(
             target_id,
-            "🚫 <b>Вы заблокированы</b>\\n\\n"
-            f"└─ Причина: <b>{html.escape(reason)}</b>\\n"
+            "🚫 <b>Вы заблокированы</b>\n\n"
+            f"└─ Причина: <b>{html.escape(reason)}</b>\n"
             f"└─ Срок: <b>7 дней (до {until_dt.strftime('%d.%m.%Y %H:%M')})</b>",
             parse_mode="HTML",
         )
@@ -4463,7 +4463,7 @@ async def idea_owner_ban7_callback(callback: CallbackQuery):
     _idea_set_status(idea_id, "submitted", "rejected")
     old_text = callback.message.html_text or callback.message.text or ""
     await callback.message.edit_text(
-        old_text + "\\n\\n<b>Действие:</b> 🚫 Пользователь заблокирован на 7 дней.",
+        old_text + "\n\n<b>Действие:</b> 🚫 Пользователь заблокирован на 7 дней.",
         parse_mode="HTML",
         reply_markup=None,
     )
