@@ -104,7 +104,7 @@ def has_profanity_mark(user_id: int) -> bool:
 def _contains_profanity(value: str) -> bool:
     normalized = unicodedata.normalize("NFKC", value or "").casefold().replace("ё", "е")
     normalized = normalized.translate(LATIN_LOOKALIKES)
-    normalized = re.sub(r"[^а-яa-z\\s]", "", normalized)
+    normalized = re.sub(r"[^а-яa-z\s]", "", normalized)
     words = re.findall(r"[а-яa-z]+", normalized)
     roots = tuple(root.replace("ё", "е") for root in PROFANITY_ROOTS)
     for word in words:
