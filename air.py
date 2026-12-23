@@ -521,7 +521,7 @@ bot = Bot(token=TOKEN)
 install_emoji_request_middleware(bot)
 dp = Dispatcher()
 
-from group_features import install_group_features
+from group_features import install_group_features, has_profanity_mark
 install_group_features(dp, bot)
 
 # Приглашения
@@ -3730,6 +3730,10 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
     if page == 0:
         nick, _ = get_nick(uid)
         display_name = nick or fname
+        profanity_line = ""
+        if has_profanity_mark(uid):
+            profanity_emoji = '<tg-emoji emoji-id="5467579245679107352">⚠️</tg-emoji>'
+            profanity_line = f"\n{profanity_emoji} <b>Этот пользователь матерится</b>"
         lvl = get_user_level(uid)
         rep = get_reputation(uid)
 
@@ -3746,6 +3750,7 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
             f"{E_MONEY} Баланс: <b>{balance:,}</b> msg\n"
             f"{E_BANK} Банк: <b>{bank_info['balance']:,}</b> msg\n"
             f"👻 Имя: <b>{display_name}</b>\n"
+            f"{profanity_line}"
             f"{E_STAR} Репутация: <b>{rep}</b>\n"
             f"\n"
             f"{E_LEVEL} Уровень: <b>{lvl['level']}</b> — {lvl['title']}\n"
