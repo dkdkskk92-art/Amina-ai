@@ -4365,7 +4365,10 @@ async def idea_confirm_callback(callback: CallbackQuery):
                 [
                     InlineKeyboardButton(text="✅ Принять", callback_data=f"idea_accept_{idea_id}"),
                     InlineKeyboardButton(text="❌ Отклонить", callback_data=f"idea_reject_{idea_id}"),
-                ]
+                ],
+                [
+                    InlineKeyboardButton(text="🚫 Бан 7 дней", callback_data=f"idea_ban7_{idea_id}"),
+                ],
             ]),
         )
     except Exception:
@@ -4407,6 +4410,64 @@ async def idea_cancel_callback(callback: CallbackQuery):
 
     await callback.message.edit_text("❌ <bОтправка идеи отменена.</b>", parse_mode="HTML")
     await callback.answer("Отменено.")
+
+
+@dp.callback_query(F.data.startswith("idea_ban7_"))
+async def idea_owner_ban7_callback(callback: CallbackQuery):
+    if not callback.from_user or callback.from_user.id not in OWNER_IDS:
+        await callback.answer("Эта кнопка доступна только владельцу.", show_alert=True)
+        return
+    if not callback.message:
+        await callback.answer()
+        return
+
+    try:
+        idea_id = int(callback.data.rsplit("_", 1)[1])
+    except (ValueError, AttributeError):
+        await callback.answer("Некорректная заявка.", show_alert=True)
+        return
+
+    idea = _idea_get(idea_id)
+    if not idea or idea[7] != "submitted":
+        await callback.answer("Эта идея уже обработана или не найдена.", show_alert=True)
+        return
+
+    target_id = idea[1]
+    # Запрещаем блокировать владельцев и всех пользователей, имеющих
+    # любую роль в панели управления ботом.
+    if is_owner(target_id) or get_user_levels(target_id):
+        await callback.answer("Нельзя заблокировать администратора бота.", show_alert=True)
+        return
+
+    if get_active_ban(target_id):
+        await callback.answer("Пользователь уже заблокирован.", show_alert=True)
+        return
+
+    reason = "Вы заблокированы за некорректные слова в идеях"
+    ensure_user_by_id(target_id)
+    banned_until = add_ban(target_id, reason, 7, callback.from_user.id)
+
+    try:
+        until_dt = datetime.fromisoformat(banned_until)
+        await bot.send_message(
+            target_id,
+            "🚫 <b>Вы заблокированы</b>\\n\\n"
+            f"└─ Причина: <b>{html.escape(reason)}</b>\\n"
+            f"└─ Срок: <b>7 дней (до {until_dt.strftime('%d.%m.%Y %H:%M')})</b>",
+            parse_mode="HTML",
+        )
+    except Exception:
+        pass
+
+    # Помечаем заявку как отклонённую, чтобы нельзя было повторно нажать бан.
+    _idea_set_status(idea_id, "submitted", "rejected")
+    old_text = callback.message.html_text or callback.message.text or ""
+    await callback.message.edit_text(
+        old_text + "\\n\\n<b>Действие:</b> 🚫 Пользователь заблокирован на 7 дней.",
+        parse_mode="HTML",
+        reply_markup=None,
+    )
+    await callback.answer("Пользователь заблокирован на 7 дней.")
 
 
 @dp.callback_query(F.data.startswith("idea_accept_") | F.data.startswith("idea_reject_"))
