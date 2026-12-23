@@ -74,7 +74,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     get_all_user_ids,
     get_case_cooldown, set_case_cooldown, clear_case_cooldown, claim_case_cooldown_if_available, claim_case_purchase,
     DB_PATH, backup_database, get_conn, release_conn,
-    init_db, ensure_user, get_user, change_balance, add_msg, set_balance,
+    init_db, ensure_user, get_user, get_user_by_custom_id, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily, claim_daily_if_available,
     get_daily_streak, set_daily_streak, claim_daily_wheel, is_account_deleted,
@@ -4275,14 +4275,16 @@ async def cmd_start(message: Message):
                 await _show_couple_gift_menu(message, user.id, g_u1, g_u2)
                 return
 
-    # ─── Реферальная ссылка (ref<id>) ───
+    # ─── Реферальная ссылка (ref<custom_id>) ───
     referrer_id = None
     is_new_referral = False
 
     if len(args) > 1 and args[1].startswith("ref"):
         try:
-            referrer_id = int(args[1].replace("ref", ""))
-        except ValueError:
+            referrer_custom_id = int(args[1][3:])
+            referrer_data = get_user_by_custom_id(referrer_custom_id)
+            referrer_id = referrer_data[0] if referrer_data else None
+        except (ValueError, TypeError, IndexError):
             referrer_id = None
 
     if referrer_id and referrer_id != user.id:
@@ -4312,12 +4314,18 @@ async def cmd_start(message: Message):
                     except Exception:
                         pass
 
-    # ─── Кнопки (только Канал и Mini App) ───
+    # ─── Кнопки стартового меню ───
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
                 text="🚀 Открыть приложение",
                 web_app=WebAppInfo(url=MINI_APP_URL)
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="➕ Добавить в группу",
+                url="https://t.me/AminaGame?startgroup"
             )
         ],
         [
@@ -4396,7 +4404,9 @@ async def cmd_ref(message: Message):
     CHECK = _p(PREM_CHECK, "✅")
     MONEY = _p(PREM_MONEY, "💰")
 
-    ref_link = f"https://t.me/{BOT_USERNAME}?start=ref{user.id}"
+    user_data = get_user(user.id)
+    internal_id = user_data[6] if user_data else None
+    ref_link = f"https://t.me/{BOT_USERNAME}?start=ref{internal_id}" if internal_id else ""
     stats = get_referral_stats(user.id)
     rewards_today = count_rewards_24h(user.id)
     left_today = max(0, REFERRAL_MAX_PER_DAY - rewards_today)
@@ -5868,7 +5878,7 @@ def _get_achievement_value_safe(user_id: int, field: str) -> int:
         if field == "daily_streak":
             return get_daily_streak(user_id)
         if field == "top_rank":
-            return 1 if get_user_rank(user_id) == 1 else 0
+            return 1 if get_user_rank(user_id) == 1 and get_balance(user_id) > 0 else 0
         if field == "marriage_days":
             if not is_married(user_id):
                 return 0
