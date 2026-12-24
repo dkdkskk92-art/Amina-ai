@@ -176,29 +176,31 @@ BALL_ANSWERS = [
 
 # Шансы выпадения
 PET_COMMON_CASE = {
-    "cat":     40,
-    "dog":     30,
-    "snake":   20,
-    "hamster": 10,
+    "cat":     35,
+    "dog":     25,
+    "snake":   15,
+    "hamster": 15,
+    "bird":    10,
 }
 
 PET_RARE_CASE = {
-    "mouse":   30,
-    "rabbit":  25,
+    "mouse":   25,
+    "rabbit":  20,
     "turtle":  20,
     "fish":    15,
     "bear":    7,
     "fox":     3,
+    "spider":  10,
 }
 
-PET_CASE_PRICE_COMMON = 2500
-PET_CASE_PRICE_RARE = 5000
+PET_CASE_PRICE_COMMON = 5000
+PET_CASE_PRICE_RARE = 8000
 
 PET_LIMIT_NORMAL = 1
 PET_LIMIT_VIP = 3
 
 # Эмодзи для анимации кейса (сетка 3×3)
-PET_CASE_EMOJIS = ["🐱", "🐶", "🐍", "🐹", "🐭", "🐰", "🐢", "🐟", "🐻", "🦊"]
+PET_CASE_EMOJIS = ["🐱", "🐶", "🐍", "🐹", "🐭", "🐰", "🐢", "🐟", "🐻", "🦊", "🐦", "🕷"]
 
 # Фразы для действий
 PET_ACTION_PHRASES = {
@@ -1181,13 +1183,13 @@ def _build_pets_all() -> tuple:
     lines = ["🐾 <b>Все питомцы</b>", ""]
 
     # ─── Обычные ───
-    lines.append("🎁 <b>Обычный кейс</b> (2500 msg):")
+    lines.append(f"🎁 <b>Обычный кейс</b> ({PET_CASE_PRICE_COMMON} msg):")
     for ptype, chance in PET_COMMON_CASE.items():
         emoji, name, _ = PET_TYPES[ptype]
         lines.append(f"└─ {emoji} <b>{name}</b> — {chance}%")
 
     lines.append("")
-    lines.append("💎 <b>Редкий кейс</b> (5000 msg, VIP):")
+    lines.append(f"💎 <b>Редкий кейс</b> ({PET_CASE_PRICE_RARE} msg, VIP):")
     for ptype, chance in PET_RARE_CASE.items():
         emoji, name, _ = PET_TYPES[ptype]
         lines.append(f"└─ {emoji} <b>{name}</b> — {chance}%")
@@ -1349,7 +1351,8 @@ async def cmd_petname(message: Message):
     if len(args) < 2 or not args[1].strip():
         await message.answer(
             "📛 <b>Смена имени питомца</b>\n\n"
-            "└─ Использование: <code>/petname [имя]</code>\n"
+            "└─ Первое имя: <code>/petname [имя]</code>\n"
+            "└─ Смена: <code>/petname [старое имя] [новое имя]</code>\n"
             f"└─ До {PET_NAME_MAX_LEN} символов\n"
             "└─ Имя должно быть уникальным\n"
             f"└─ Смена: {PET_RENAME_PRICE} msg (первое имя — бесплатно)",
@@ -1358,6 +1361,13 @@ async def cmd_petname(message: Message):
         return
 
     new_name = args[1].strip()
+    target_pet_id = None
+    for pet in sorted(pet_get_by_user(user.id), key=lambda p: len(p[3]), reverse=True):
+        old_name = pet[3]
+        if new_name.casefold().startswith(old_name.casefold() + " "):
+            target_pet_id = pet[0]
+            new_name = new_name[len(old_name):].strip()
+            break
 
     # ─── Валидация ───
     if len(new_name) < 1 or len(new_name) > PET_NAME_MAX_LEN:
@@ -1380,6 +1390,10 @@ async def cmd_petname(message: Message):
             f"❌ Имя <b>{new_name}</b> уже занято",
             parse_mode="HTML"
         )
+        return
+
+    if target_pet_id is not None:
+        await _pet_do_rename(message, user, target_pet_id, new_name)
         return
 
     # ─── Есть ли pending (первое имя) ───
@@ -2653,9 +2667,9 @@ CASES = {
     },
     "case": {
         "name": "🎁 Обычный кейс",
-        "price": 950,
-        "cooldown_normal": 10 * 60,
-        "cooldown_vip": 5 * 60,
+        "price": 1000,
+        "cooldown_normal": 15 * 60,
+        "cooldown_vip": 10 * 60,
         "frame_delay": 0.55,
         "msg_range": (800, 1600),
         "tiers": [
@@ -2669,8 +2683,8 @@ CASES = {
     "rarecase": {
         "name": "💎 Редкий кейс",
         "price": 4500,
-        "cooldown_normal": 30 * 60,
-        "cooldown_vip": 15 * 60,
+        "cooldown_normal": 50 * 60,
+        "cooldown_vip": 25 * 60,
         "frame_delay": 0.55,
         "msg_range": (4300, 8000),
         "tiers": [
@@ -2686,7 +2700,7 @@ CASES = {
         "price": 0,
         "stars_price": 25,
         "cooldown_normal": 60 * 60,
-        "cooldown_vip": 30 * 60,
+        "cooldown_vip": 0,
         "frame_delay": 0.6,
         "msg_range": (24000, 31000),
         "tiers": [
@@ -2699,7 +2713,7 @@ CASES = {
     },
     "petcase": {
         "name": "🐾 Обычный кейс питомца",
-        "price": 4000,
+        "price": 5000,
         "cooldown_normal": 0, # без кулдауна
         "cooldown_vip": 0,
         "frame_delay": 0.6,
@@ -2712,7 +2726,7 @@ CASES = {
 },
     "petrarecase": {
         "name": "🐾 Редкий кейс питомца",
-        "price": 7000,
+        "price": 8000,
         "cooldown_normal": 0,
         "cooldown_vip": 0,
         "frame_delay": 0.6,
@@ -2727,7 +2741,7 @@ CASES = {
     "weddingcase": {
         "name": "💍 Свадебный кейс",
         "price": 0,                 # бесплатно
-        "cooldown_normal": 0,       # кулдаун отдельно (24ч на пару)
+        "cooldown_normal": 72 * 60 * 60,       # кулдаун отдельно (72ч на пару)
         "cooldown_vip": 0,
         "frame_delay": 0.6,
         "msg_range": (0, 0),
@@ -2802,7 +2816,7 @@ def _get_case_cooldown_info(user_id: int, case_key: str) -> tuple:
     )
 
     last_open = get_case_cooldown(user_id, case_key)
-    if not last_open:
+    if cooldown_seconds == 0 or not last_open:
         return True, "✅ Готов к открытию"
 
     try:
@@ -2993,9 +3007,9 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
             try:
                 last_dt = datetime.fromisoformat(last_case)
                 elapsed = datetime.now() - last_dt
-                if elapsed < timedelta(hours=24):
+                if elapsed < timedelta(hours=72):
                     ready_w = False
-                    remaining = timedelta(hours=24) - elapsed
+                    remaining = timedelta(hours=72) - elapsed
                     h = remaining.seconds // 3600
                     m = (remaining.seconds % 3600) // 60
                     cooldown_text_w = f"⏱️ {h}ч {m}м"
@@ -3040,7 +3054,7 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
                 f"💍 Пара: {name1} 💕 {name2}\n"
                 f"└─ Общий счёт: <b>{couple_info['balance']:,}</b> msg\n"
                 f"└─ Цена: <b>бесплатно</b>\n"
-                f"└─ Кулдаун: <b>24 часа</b> на пару\n"
+                f"└─ Кулдаун: <b>72 часа</b> на пару\n"
                 f"\n"
                 f"📊 <b>Что может выпасть:</b>\n"
                 f"{prizes_block}\n"
@@ -3369,11 +3383,11 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
             return
 
         # Атомарно резервируем кейс для всей пары: второй супруг не сможет открыть его параллельно.
-        if not wedding_case_claim_if_available(owner_id, cooldown_hours=24):
+        if not wedding_case_claim_if_available(owner_id, cooldown_hours=72):
             last_case = wedding_case_get_cooldown(owner_id)
             if last_case:
                 try:
-                    remaining = timedelta(hours=24) - (datetime.now() - datetime.fromisoformat(last_case))
+                    remaining = timedelta(hours=72) - (datetime.now() - datetime.fromisoformat(last_case))
                     h = max(0, int(remaining.total_seconds() // 3600))
                     m = max(0, int((remaining.total_seconds() % 3600) // 60))
                     await callback.answer(
@@ -5574,7 +5588,7 @@ async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
         elif action == 'lcase':
             if value != 25 or pre_checkout_query.total_amount != 25:
                 raise ValueError('wrong legendary case amount')
-            cooldown_seconds = 30 * 60 if is_vip_active(owner_id) else 60 * 60
+            cooldown_seconds = 0 if is_vip_active(owner_id) else 60 * 60
             if not claim_case_cooldown_if_available(owner_id, 'lcase', cooldown_seconds):
                 raise ValueError('legendary case cooldown is active')
         elif action == 'buyvip':
@@ -6876,8 +6890,8 @@ def _build_couple_main(viewer_id: int) -> tuple:
         try:
             last_dt = datetime.fromisoformat(last_case)
             elapsed = datetime.now() - last_dt
-            if elapsed < timedelta(hours=24):
-                remaining = timedelta(hours=24) - elapsed
+            if elapsed < timedelta(hours=72):
+                remaining = timedelta(hours=72) - elapsed
                 h = remaining.seconds // 3600
                 m = (remaining.seconds % 3600) // 60
                 case_line = f"⏱️ {h}ч {m}м"
