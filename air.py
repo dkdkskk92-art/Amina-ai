@@ -5935,12 +5935,16 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
         E_STAR  = _pr(use_premium, "star")
         E_LEVEL = _pr(use_premium, "level")
 
+        profanity_line = ""
+        if has_profanity_mark(uid):
+            profanity_line = "\n⚠️ <b>Этот пользователь матерится</b>"
+
         # ВЫВОДИМ CUSTOM_ID ВМЕСТО UID
         text = (
             f"{E_USER} <b>{safe_fname}</b> | ID: <code>{custom_id}</code>\n"
             f"{E_MONEY} Баланс: <b>{balance:,}</b> msg\n"
             f"{E_BANK} Банк: <b>{bank_info['balance']:,}</b> msg\n"
-            f"👻 Имя: <b>{display_name}</b>\n"
+            f"👻 Имя: <b>{display_name}</b>{profanity_line}\n"
             f"{E_STAR} Репутация: <b>{rep}</b>"
             f"{marriage_line}\n"
             f"📅 Регистрация: <b>{reg_date_str}</b>\n"
