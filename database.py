@@ -3982,6 +3982,8 @@ def set_ball_cooldown(user_id: int):
 
 PET_TYPES = {
     # обычный кейс
+    "bird":      ("🐦", "Птица",   "common"),
+    "spider":    ("🕷", "Паук",    "rare"),
     "cat":       ("🐱", "Кот",      "common"),
     "dog":       ("🐶", "Собака",   "common"),
     "snake":     ("🐍", "Змея",     "common"),
