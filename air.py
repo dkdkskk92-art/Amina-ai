@@ -2928,7 +2928,7 @@ async def _handle_case_open(message: Message, case_key: str):
                 minutes = remaining_seconds // 60
                 seconds = remaining_seconds % 60
                 time_text = f"{minutes} мин {seconds} сек" if minutes else f"{seconds} сек"
-                vip_hint = "" if vip else "\n\n💡 С VIP кулдаун короче в 2 раза"
+                vip_hint = "" if vip else "\n\n💡 С VIP перезарядка меньше"
                 await message.answer(
                     f"⏳ <b>Кейс на перезарядке</b>\n└─ Ждать: <b>{time_text}</b>{vip_hint}",
                     parse_mode="HTML",
@@ -3010,8 +3010,8 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
                 if elapsed < timedelta(hours=72):
                     ready_w = False
                     remaining = timedelta(hours=72) - elapsed
-                    h = remaining.seconds // 3600
-                    m = (remaining.seconds % 3600) // 60
+                    h = int(remaining.total_seconds() // 3600)
+                    m = int((remaining.total_seconds() % 3600) // 60)
                     cooldown_text_w = f"⏱️ {h}ч {m}м"
             except ValueError:
                 pass
@@ -3145,7 +3145,7 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
             f"💰 Баланс: <b>{balance:,}</b> msg\n"
             f"\n"
             f"└─ Цена: <b>{price_text}</b>\n"
-            f"└─ Кулдаун: <b>{case_data['cooldown_normal'] // 60} мин</b>\n"
+            f"└─ Кулдаун: <b>{(case_data['cooldown_vip'] if is_vip else case_data['cooldown_normal']) // 60} мин</b>\n"
             f"\n"
             f"📊 <b>Категории выигрыша:</b>\n"
             f"{tiers_block}\n"
@@ -6892,8 +6892,8 @@ def _build_couple_main(viewer_id: int) -> tuple:
             elapsed = datetime.now() - last_dt
             if elapsed < timedelta(hours=72):
                 remaining = timedelta(hours=72) - elapsed
-                h = remaining.seconds // 3600
-                m = (remaining.seconds % 3600) // 60
+                h = int(remaining.total_seconds() // 3600)
+                m = int((remaining.total_seconds() % 3600) // 60)
                 case_line = f"⏱️ {h}ч {m}м"
         except ValueError:
             pass
