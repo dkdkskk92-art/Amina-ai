@@ -2633,6 +2633,24 @@ def _shortage_hint(needed: int, have: int) -> str:
 # ====================================
 
 CASES = {
+    "hobo": {
+        "name": "🗑 Кейс бомжа",
+        "price": 100,
+        "cooldown_normal": 30 * 60,
+        "cooldown_vip": 20 * 60,
+        "frame_delay": 0.55,
+        "msg_range": (90, 130),
+        "nothing_chance": 30.0,
+        "tiers": [
+            (90, 90, 20.0),
+            (100, 100, 20.0),
+            (110, 110, 15.0),
+            (120, 120, 10.0),
+            (130, 130, 4.0),
+        ],
+        "vip_chance": 1.0,
+        "vip_days": 1,
+    },
     "case": {
         "name": "🎁 Обычный кейс",
         "price": 950,
@@ -2743,6 +2761,18 @@ def _roll_case_item(case_data: dict) -> tuple:
 
     if roll < case_data["vip_chance"]:
         return ("vip", 0, case_data["vip_days"])
+
+    # Абсолютные шансы для кейсов с пустым результатом.
+    if "nothing_chance" in case_data:
+        roll -= case_data["vip_chance"]
+        if roll < case_data["nothing_chance"]:
+            return ("nothing", 0, 0)
+        roll -= case_data["nothing_chance"]
+        for min_msg, max_msg, chance in case_data["tiers"]:
+            if roll < chance:
+                return ("msg", random.randint(min_msg, max_msg), 0)
+            roll -= chance
+        return ("nothing", 0, 0)
 
     tier_roll = random.random() * 100
     acc = 0.0
@@ -2917,7 +2947,7 @@ async def _handle_case_open(message: Message, case_key: str):
 # ======================================
 
 CASES_PER_PAGE = 5
-CASES_ORDER = ["case", "rarecase", "lcase", "petcase", "petrarecase", "weddingcase"]
+CASES_ORDER = ["hobo", "case", "rarecase", "lcase", "petcase", "petrarecase", "weddingcase"]
 
 
 def _build_cases_page(user_id: int, page: int) -> tuple:
@@ -3078,8 +3108,9 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
         for i, (t_min, t_max, chance) in enumerate(case_data["tiers"]):
             emoji_tier = tier_emojis[i] if i < len(tier_emojis) else "🎖️"
             chance_text = f"{chance:g}%"
+            amount_text = f"{t_min:,}" if t_min == t_max else f"{t_min:,}–{t_max:,}"
             tiers_lines.append(
-                f"└─ {emoji_tier} {t_min:,}–{t_max:,} ({chance_text})"
+                f"└─ {emoji_tier} {amount_text} msg ({chance_text})"
             )
 
         vip_chance = case_data["vip_chance"]
@@ -3087,6 +3118,8 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
         tiers_lines.append(
             f"└─ 👑 VIP {vip_days} дн. ({vip_chance:g}%)"
         )
+        if "nothing_chance" in case_data:
+            tiers_lines.append(f"└─ 🥲 Ничего ({case_data['nothing_chance']:g}%)")
         tiers_block = "\n".join(tiers_lines)
 
         is_stars_case = bool(case_data.get("stars_price"))
@@ -3408,7 +3441,7 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
 
         if kind == "vip":
             give_vip_days(owner_id, vip_days)
-        else:
+        elif kind == "msg":
             add_balance(owner_id, msg_amount)
 
         delay = case_data["frame_delay"]
@@ -3437,6 +3470,12 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
             result_text = (
                 f"🎁 <b>КЕЙС ОТКРЫТ!</b>\n\n"
                 f"└─ 👑 Выигрыш: <b>VIP на {vip_days} дней</b>"
+            )
+        elif kind == "nothing":
+            result_text = (
+                f"🗑 <b>КЕЙС ОТКРЫТ!</b>\n\n"
+                f"└─ 🥲 Ничего не выпало!\n"
+                f"└─ Потрачено: <b>{price:,} msg</b>"
             )
         else:
             profit = msg_amount - case_data["price"]
