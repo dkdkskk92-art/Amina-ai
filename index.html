@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>Амина</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script type="module" src="https://unpkg.com/@google/model-viewer@4.1.0/dist/model-viewer.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -283,6 +284,13 @@
         <div style="color:var(--text-muted); text-align:center; margin-top:50px; font-weight: 800;">Загрузка... 🍂</div>
     </div>
     
+    <div id="screen-pet" class="app-container" style="display:none;">
+        <div class="card" style="text-align:center;">
+            <h2>🐾 Питомец</h2>
+            <div id="pet-view"></div>
+            <p id="pet-notice" role="status"></p>
+        </div>
+    </div>
     <div id="screen-games" class="app-container" style="display: none;">
         <div class="card" style="text-align: center; margin-top: 10px;"><h2 style="margin-top:0;">🎁 Кейсы</h2></div>
         <div id="cases-list"></div>
@@ -350,6 +358,7 @@
 
     <div class="bottom-nav">
         <button class="nav-btn active" id="nav-profile" onclick="switchTab('profile', this)"><span class="icon">👤</span> Профиль</button>
+        <button class="nav-btn" id="nav-pet" onclick="switchTab('pet', this)"><span class="icon">🐾</span> Питомец</button>
         <button class="nav-btn" id="nav-games" onclick="switchTab('games', this)"><span class="icon">🎮</span> Игры</button>
         <button class="nav-btn" id="nav-top" onclick="switchTab('top', this)"><span class="icon">🏆</span> Топ</button>
         <button class="nav-btn" id="nav-shop" onclick="switchTab('shop', this)"><span class="icon">🛒</span> Магазин</button>
@@ -395,7 +404,7 @@
 
         // ─── ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК ───
         let currentTabIndex = 0;
-        const tabs = ['profile', 'games', 'top', 'shop', 'settings'];
+        const tabs = ['profile', 'pet', 'games', 'top', 'shop', 'settings'];
 
         function switchTab(tabId, btnElement = null) {
             const newIndex = tabs.indexOf(tabId);
@@ -426,6 +435,7 @@
             // Загружаем данные
             if(tabId === 'games' || tabId === 'shop') renderShop(); 
             if(tabId === 'top') loadTop();
+            if(tabId === 'pet') loadPet();
 
             currentTabIndex = newIndex;
         }
@@ -877,6 +887,54 @@
             } catch(e) { tg.showAlert('Ошибка сети'); }
         }
 
+        async function loadPet(action = null) {
+            const view = document.getElementById('pet-view');
+            const notice = document.getElementById('pet-notice');
+            if (action) view.querySelectorAll('button').forEach(b => b.disabled = true);
+            try {
+                const res = await fetch(`${API_URL}/api/pet`, {
+                    method: action ? 'POST' : 'GET',
+                    headers: {'X-Telegram-Init-Data': tg.initData, 'Content-Type': 'application/json'},
+                    ...(action ? {body: JSON.stringify({action})} : {})
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    notice.textContent = data.error || 'Ошибка';
+                    view.querySelectorAll('button').forEach(b => b.disabled = false);
+                    return;
+                }
+                notice.textContent = action ? '✅ Готово!' : '';
+                const p = data.pet;
+                if (!p) {
+                    view.innerHTML = '<p>У тебя пока нет питомца. Получи его в боте через /cases, затем открой /pet.</p>';
+                    return;
+                }
+                const bar = n => '▰'.repeat(Math.round(n / 100 * 7)) + '▱'.repeat(7 - Math.round(n / 100 * 7));
+                view.innerHTML = `
+                    ${p.model ? `<model-viewer src="${p.model}" camera-controls autoplay shadow-intensity="1" style="width:100%;height:280px;"></model-viewer>` : ''}
+                    <h3 id="pet-name"></h3>
+                    <p>⭐ Уровень: ${p.level}</p>
+                    <p>Опыт: ${bar(p.xp)} ${p.xp}/100</p>
+                    <p>😊 Настроение: ${bar(p.mood)} ${p.mood}/100</p>
+                    <p>${p.hungry ? '🍽️ Хочет кушать' : '🍽️ Сыт'}</p>
+                    <button class="btn" onclick="loadPet('feed')">🍽️ Кормить — ${p.feed_price} msg</button>
+                    <button class="btn" onclick="loadPet('pet')">🤚 Погладить</button>
+                    <button class="btn" onclick="loadPet('wash')">🛁 Помыть</button>
+                    <button class="btn" onclick="loadPet('play')">🎮 Играть</button>
+                    <p>Баланс: ${data.balance} msg</p>`;
+                document.getElementById('pet-name').textContent = p.name;
+                const viewer = view.querySelector('model-viewer');
+                if (viewer) viewer.addEventListener('load', () => {
+                    const clips = viewer.availableAnimations;
+                    if (clips.length) viewer.animationName = clips.find(x => x.toLowerCase().includes('idle')) || clips[0];
+                    viewer.play();
+                });
+                if (action) loadProfile();
+            } catch (e) {
+                notice.textContent = 'Ошибка сети. Попробуй ещё раз.';
+                view.querySelectorAll('button').forEach(b => b.disabled = false);
+            }
+        }
         loadProfile();
     </script>
 </body>
