@@ -933,7 +933,7 @@
                         const actionClips = {feed: ['eat', 'feed'], pet: ['idle_alt', 'idle'], wash: ['idle_alt', 'idle'], play: ['jump', 'run', 'walk']};
                         const chosen = action && findClip(actionClips[action] || []);
                         viewer.animationName = chosen || idle;
-                        viewer.play();
+                        viewer.play(chosen && chosen !== idle ? {repetitions: 1} : undefined);
                         if (chosen && chosen !== idle) {
                             viewer.addEventListener('finished', () => {
                                 viewer.animationName = idle;
