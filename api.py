@@ -870,6 +870,7 @@ async def handle_pet(request):
         pet_xp_add(pid)
         pet = pet_get_active(uid) or pet
         mood = pet[4]
+    pid, _, kind, name, mood, *_ = pet
     xp = pet_xp_get(pid)
     status = pet_get_status(pid) or {}
     return web.json_response({"pet": {
