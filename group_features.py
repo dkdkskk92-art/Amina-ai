@@ -517,6 +517,54 @@ async def _on_my_chat_member(event: ChatMemberUpdated, bot: Bot):
         finally:
             release_conn(conn)
 
+
+@router.message(Command("everyone"))
+async def everyone_command(message: Message, bot: Bot):
+    if (message.chat.id != MODERATION_CHAT_ID or not message.from_user
+            or message.from_user.id != OWNER_ID):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await message.answer("Использование: /everyone текст")
+        return
+    body = parts[1].strip()
+    if len(body) > 2000:
+        await message.answer("Сообщение должно быть не длиннее 2000 символов.")
+        return
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT user_id, full_name FROM group_member_activity WHERE group_id=%s", (message.chat.id,))
+        members = cur.fetchall()
+    finally:
+        release_conn(conn)
+    author = html.escape(message.from_user.full_name)
+    header = f"{author} созывает всех участников группы\nСообщение:\n{html.escape(body)}"
+    await message.answer(header, parse_mode="HTML")
+    # Telegram does not expose a complete member list. Mention known members
+    # who are still in the group, in separate messages within Telegram limits.
+    batch = []
+    for uid, name in members:
+        if uid == message.from_user.id:
+            continue
+        try:
+            member = await bot.get_chat_member(message.chat.id, uid)
+            if member.user.is_bot or member.status in ("left", "kicked"):
+                continue
+            if member.status == "restricted" and not member.is_member:
+                continue
+            label = html.escape((member.user.full_name or name or str(uid))[:64])
+            batch.append(f'<a href="tg://user?id={uid}">{label}</a>')
+        except Exception as e:
+            print(f"[EVERYONE] Не удалось проверить участника: {e}")
+            continue
+        if len(batch) >= 20:
+            await message.answer(" ".join(batch), parse_mode="HTML")
+            batch = []
+            await asyncio.sleep(1)
+    if batch:
+        await message.answer(" ".join(batch), parse_mode="HTML")
+
 def install_group_features(dp, bot):
     init_group_storage()
     dp.include_router(router)
