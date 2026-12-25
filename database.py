@@ -4871,7 +4871,7 @@ def admin_set_custom_id(user_id: int, new_custom_id: int) -> tuple:
 def pet_xp_get(pet_id: int) -> int:
     conn = get_conn()
     try:
-        row = conn.execute("SELECT xp FROM pet_progress WHERE pet_id = %s", (pet_id,)).fetchone()
+        row = conn.cursor().execute("SELECT xp FROM pet_progress WHERE pet_id = ?", (pet_id,)).fetchone()
         return row[0] if row else 0
     finally:
         release_conn(conn)
@@ -4880,8 +4880,8 @@ def pet_xp_get(pet_id: int) -> int:
 def pet_xp_add(pet_id: int, amount: int = 10):
     conn = get_conn()
     try:
-        conn.execute(
-            "INSERT INTO pet_progress (pet_id, xp) VALUES (%s, %s) "
+        conn.cursor().execute(
+            "INSERT INTO pet_progress (pet_id, xp) VALUES (?, ?) "
             "ON CONFLICT(pet_id) DO UPDATE SET xp = xp + excluded.xp",
             (pet_id, amount),
         )
