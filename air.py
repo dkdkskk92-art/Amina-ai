@@ -175,32 +175,13 @@ BALL_ANSWERS = [
 # =====================================
 
 # Шансы выпадения
-PET_COMMON_CASE = {
-    "cat":     35,
-    "dog":     25,
-    "snake":   15,
-    "hamster": 15,
-    "bird":    10,
-}
-
-PET_RARE_CASE = {
-    "mouse":   25,
-    "rabbit":  20,
-    "turtle":  20,
-    "fish":    15,
-    "bear":    7,
-    "fox":     3,
-    "spider":  10,
-}
-
+PET_COMMON_CASE = {"cat": 35, "pig": 25, "sheep": 20, "cow": 20}
+PET_RARE_CASE = {"fox": 60, "owl": 40}
 PET_CASE_PRICE_COMMON = 5000
-PET_CASE_PRICE_RARE = 8000
-
+PET_CASE_PRICE_RARE = 15000
 PET_LIMIT_NORMAL = 1
-PET_LIMIT_VIP = 3
-
-# Эмодзи для анимации кейса (сетка 3×3)
-PET_CASE_EMOJIS = ["🐱", "🐶", "🐍", "🐹", "🐭", "🐰", "🐢", "🐟", "🐻", "🦊", "🐦", "🕷"]
+PET_LIMIT_VIP = 1
+PET_CASE_EMOJIS = ["🐱", "🦊", "🦉", "🐷", "🐑", "🐮"]
 
 # Фразы для действий
 PET_ACTION_PHRASES = {
@@ -1056,32 +1037,12 @@ def _pet_mood_emoji(mood: int) -> str:
 
 
 def _pet_status_line(pet_row) -> str:
-    """
-    Возвращает строку статуса питомца:
-    - 'Время до еды: через 5ч 12м'
-    - '🐾 Питомец хочет кушать'
-    - '⚠️ Питомец умирает, осталось 45 мин'
-    """
-    pet_id = pet_row[0]
-    status = pet_get_status(pet_id)
+    status = pet_get_status(pet_row[0])
     if not status:
-        return "❓ Статус неизвестен"
-
-    hours_until_death = status["hours_left_until_death"]
-    hours_until_hungry = status["hours_left_until_hungry"]
-    is_hungry = status["is_hungry"]
-    is_dying = status["is_dying"]
-
-    if is_dying:
-        time_str = _format_pet_time(hours_until_death)
-        return f"⚠️ Питомец умирает, осталось: <b>{time_str}</b>"
-
-    if is_hungry:
-        time_str = _format_pet_time(hours_until_death)
-        return f"🍽️ Питомец хочет кушать\n└─ 🕐 Умрёт через: <b>{time_str}</b>"
-
-    time_str = _format_pet_time(hours_until_hungry)
-    return f"🍽️ Время до еды: <b>через {time_str}</b>"
+        return "🍽️ Можно покормить питомца"
+    if status["is_hungry"]:
+        return "🍽️ Питомец хочет кушать"
+    return f"🍽️ Время до еды: <b>через {_format_pet_time(status['hours_left_until_hungry'])}</b>"
 
 
 def _pet_build_switch_row(pets: list, active_id: int) -> list:
@@ -1680,72 +1641,8 @@ async def _cb_pet_rename_locked(callback: CallbackQuery):
     await callback.answer("✅ Готово!")
 
 async def _pet_check_deaths(user_id: int):
-    """
-    Проверяет питомцев юзера при активности:
-    - Если питомец прожил > 36ч без кормления — удаляет, шлёт уведомление.
-    - Если до смерти < 1ч и уведомление не слали — шлёт предупреждение.
-    """
-    try:
-        pets = pet_get_by_user(user_id)
-        if not pets:
-            return
-
-        now = datetime.now()
-
-        for p in pets:
-            pid = p[0]
-            pname = p[3]
-            fed_at = p[5]
-            death_notified = p[8]
-
-            if not fed_at:
-                # Нет данных о кормлении — считаем, что только что создан, скипаем
-                continue
-
-            try:
-                fed_dt = datetime.fromisoformat(fed_at)
-            except ValueError:
-                continue
-
-            elapsed = now - fed_dt
-            elapsed_hours = elapsed.total_seconds() / 3600
-
-            # ─── Смерть ───
-            if elapsed_hours >= 36:
-                pet_delete(pid)
-                try:
-                    await bot.send_message(
-                        user_id,
-                        f"💀 <b>Твой питомец умер...</b>\n\n"
-                        f"└─ Имя: <b>{pname}</b>\n"
-                        f"└─ Причина: голод\n\n"
-                        f"💡 Имя освобождено. Купи нового питомца в /cases",
-                        parse_mode="HTML"
-                    )
-                except Exception:
-                    pass
-                continue
-
-            # ─── Уведомление за 1 час ───
-            hours_until_death = 36 - elapsed_hours
-
-            if 0 < hours_until_death <= 1 and not death_notified:
-                pet_set_death_notified(pid)
-                try:
-                    minutes = int(hours_until_death * 60)
-                    await bot.send_message(
-                        user_id,
-                        f"⚠️ <b>Твой питомец умирает!</b>\n\n"
-                        f"└─ Имя: <b>{pname}</b>\n"
-                        f"└─ Осталось: <b>{minutes} мин</b>\n\n"
-                        f"💡 Срочно покорми: /pet",
-                        parse_mode="HTML"
-                    )
-                except Exception:
-                    pass
-
-    except Exception as e:
-        print(f"[PET] Ошибка проверки смертей: {e}")
+    # Питомцы не умирают и не удаляются из-за голода.
+    return
 
 
 async def _pet_apply_mood_decay(pet_row):
@@ -1831,14 +1728,6 @@ async def _cb_pet_feed_locked(callback: CallbackQuery):
         )
         return
 
-    # ─── Проверка: питомец умирает? ───
-    if status and status["hours_left_until_death"] <= 0:
-        await callback.answer(
-            "💀 Питомец уже умер...",
-            show_alert=True
-        )
-        return
-
     # ─── Проверка баланса ───
     balance = get_balance(user.id)
     if balance < PET_FEED_PRICE:
@@ -1907,7 +1796,7 @@ async def _pet_do_action_locked(user_id: int, pet_id: int, action: str, edit_tar
 
     # ─── Проверка смерти ───
     status = pet_get_status(pid)
-    if not status or status["hours_left_until_death"] <= 0:
+    if not status:
         return False, "💀 Питомец умер..."
 
     # ─── Проверка кулдауна ───
@@ -2153,7 +2042,7 @@ async def _pet_case_animation(edit_target, case_data: dict, user_id: int):
             f"└─ ❌ У тебя нет свободного слота ({current_count}/{pet_slots})\n\n"
             f"💰 Возврат: <b>+{price:,}</b> msg\n"
             f"└─ Баланс: <b>{new_balance:,}</b> msg\n\n"
-            f"💡 VIP даёт 3 слота вместо 1"
+            f"💡 Максимум один питомец на аккаунт, даже с VIP."
         )
 
         kb = InlineKeyboardMarkup(inline_keyboard=[
