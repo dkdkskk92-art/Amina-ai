@@ -620,7 +620,27 @@ async def handle_open_case(request):
             print(f"[API] Не удалось создать счёт легендарного кейса: {e}")
             return web.json_response({"error": "Не удалось создать счёт Stars"}, status=500)
     if case_data.get("vip_only") and not is_vip: return web.json_response({"error": "👑 Только для VIP!"}, status=403)
-    if case_data.get("is_pet_case"): return web.json_response({"error": "Кейсы питомцев доступны только в боте"}, status=400)
+    if case_data.get("is_pet_case"):
+        from air import PET_COMMON_CASE, PET_RARE_CASE
+        if pet_count(user_id) >= 1:
+            return web.json_response({"error": "У тебя уже есть питомец"}, status=400)
+        pool = PET_COMMON_CASE if case_data["pet_pool"] == "common" else PET_RARE_CASE
+        kind = random.choices(list(pool), weights=list(pool.values()), k=1)[0]
+        spent, balance = try_spend_balance(user_id, price)
+        if not spent:
+            return web.json_response({"error": "Недостаточно msg"}, status=400)
+        temp_name = f"__pending_{user_id}_{int(datetime.now().timestamp())}"
+        try:
+            pet_id = pet_add(user_id, kind, temp_name)
+        except Exception:
+            pet_id = 0
+        if not pet_id:
+            add_balance(user_id, price)
+            log_transaction(user_id, user_id, price, "pet_case_refund")
+            return web.json_response({"error": "Не удалось создать питомца. Msg возвращены."}, status=400)
+        log_transaction(user_id, user_id, -price, "pet_case")
+        emoji, name, _ = PET_TYPES[kind]
+        return web.json_response({"success": True, "result_text": f"🐾 Твой питомец: {emoji} {name}. Назови его командой /petname в боте.", "new_balance": get_balance(user_id)})
     if is_wedding_case:
         couple_info = get_couple_info(user_id)
         if not couple_info.get("ok"): return web.json_response({"error": "❌ Только для пар!"}, status=403)
@@ -783,6 +803,7 @@ async def serialize_user_requests(request, handler):
 from database import (
     PET_TYPES, PET_FEED_PRICE, PET_MOOD_MAX, PET_ACTION_COOLDOWN,
     pet_get_active, pet_get_status, pet_feed, pet_update_mood,
+    pet_count, pet_get_by_user, pet_add,
     pet_action_get_cooldown, pet_action_set_cooldown, pet_xp_get, pet_xp_add,
 )
 
