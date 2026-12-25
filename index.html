@@ -924,11 +924,25 @@
                     <p>Баланс: ${data.balance} msg</p>`;
                 document.getElementById('pet-name').textContent = p.name;
                 const viewer = view.querySelector('model-viewer');
-                if (viewer) viewer.addEventListener('load', () => {
-                    const clips = viewer.availableAnimations;
-                    if (clips.length) viewer.animationName = clips.find(x => x.toLowerCase().includes('idle')) || clips[0];
-                    viewer.play();
-                });
+                if (viewer) {
+                    const startAnimations = () => {
+                        const clips = viewer.availableAnimations || [];
+                        if (!clips.length) return;
+                        const findClip = words => clips.find(x => words.some(w => x.toLowerCase().includes(w)));
+                        const idle = findClip(['idle']) || clips[0];
+                        const actionClips = {feed: ['eat', 'feed'], pet: ['idle_alt', 'idle'], wash: ['idle_alt', 'idle'], play: ['jump', 'run', 'walk']};
+                        const chosen = action && findClip(actionClips[action] || []);
+                        viewer.animationName = chosen || idle;
+                        viewer.play();
+                        if (chosen && chosen !== idle) {
+                            viewer.addEventListener('finished', () => {
+                                viewer.animationName = idle;
+                                viewer.play();
+                            }, {once: true});
+                        }
+                    };
+                    viewer.addEventListener('load', startAnimations, {once: true});
+                }
                 if (action) loadProfile();
             } catch (e) {
                 notice.textContent = 'Ошибка сети. Попробуй ещё раз.';
