@@ -128,6 +128,12 @@ def init_db():
         )
     """)
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS pet_progress (
+            pet_id INTEGER PRIMARY KEY,
+            xp INTEGER NOT NULL DEFAULT 0
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS pet_action_cooldowns (
             pet_id    BIGINT,
             action    TEXT,
@@ -4860,5 +4866,25 @@ def admin_set_custom_id(user_id: int, new_custom_id: int) -> tuple:
     except Exception as e:
         conn.rollback()
         return False, f"Ошибка БД: {e}"
+    finally:
+        release_conn(conn)
+def pet_xp_get(pet_id: int) -> int:
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT xp FROM pet_progress WHERE pet_id = %s", (pet_id,)).fetchone()
+        return row[0] if row else 0
+    finally:
+        release_conn(conn)
+
+
+def pet_xp_add(pet_id: int, amount: int = 10):
+    conn = get_conn()
+    try:
+        conn.execute(
+            "INSERT INTO pet_progress (pet_id, xp) VALUES (%s, %s) "
+            "ON CONFLICT(pet_id) DO UPDATE SET xp = xp + excluded.xp",
+            (pet_id, amount),
+        )
+        conn.commit()
     finally:
         release_conn(conn)
