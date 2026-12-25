@@ -1362,6 +1362,8 @@ async def cmd_petname(message: Message):
 
     # ─── Есть ли pending (первое имя) ───
     pending_pet_id = _pending_pet_names.get(user.id)
+    if not pending_pet_id:
+        pending_pet_id = next((p[0] for p in pet_get_by_user(user.id) if p[3].startswith('__pending_')), None)
 
     if pending_pet_id:
         pet = pet_get_by_id(pending_pet_id)
