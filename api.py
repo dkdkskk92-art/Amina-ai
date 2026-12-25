@@ -803,7 +803,7 @@ async def serialize_user_requests(request, handler):
 from database import (
     PET_TYPES, PET_FEED_PRICE, PET_MOOD_MAX, PET_ACTION_COOLDOWN,
     pet_get_active, pet_get_status, pet_feed, pet_update_mood,
-    pet_count, pet_get_by_user, pet_add,
+    pet_count, pet_get_by_user, pet_add, pet_rename, pet_is_name_taken, PET_NAME_MAX_LEN, PET_RENAME_PRICE,
     pet_action_get_cooldown, pet_action_set_cooldown, pet_xp_get, pet_xp_add,
 )
 
@@ -825,7 +825,28 @@ async def handle_pet(request):
             action = (await request.json()).get("action")
         except (ValueError, AttributeError):
             return web.json_response({"error": "Неверный запрос"}, status=400)
-        if action == "feed":
+        if action == "rename":
+            name = (await request.json()).get("name", "")
+            if not isinstance(name, str):
+                return web.json_response({"error": "Неверное имя"}, status=400)
+            name = name.strip()
+            if not 1 <= len(name) <= PET_NAME_MAX_LEN or any(c in name for c in "<>&@\n\r\t"):
+                return web.json_response({"error": "Недопустимое имя"}, status=400)
+            if pet_is_name_taken(name):
+                return web.json_response({"error": "Имя уже занято"}, status=400)
+            first = pet[3].startswith("__pending_")
+            if not first:
+                spent, _ = try_spend_balance(uid, PET_RENAME_PRICE)
+                if not spent:
+                    return web.json_response({"error": "Недостаточно msg"}, status=400)
+            if not pet_rename(pid, name):
+                if not first:
+                    add_balance(uid, PET_RENAME_PRICE)
+                return web.json_response({"error": "Не удалось изменить имя"}, status=400)
+            if not first:
+                log_transaction(uid, uid, -PET_RENAME_PRICE, "pet_rename")
+            pet = pet_get_active(uid) or pet
+        elif action == "feed":
             status = pet_get_status(pid)
             if not status or not status["is_hungry"]:
                 return web.json_response({"error": "Питомец ещё сыт"}, status=400)
@@ -853,6 +874,7 @@ async def handle_pet(request):
     status = pet_get_status(pid) or {}
     return web.json_response({"pet": {
         "type": kind, "name": name, "mood": mood,
+        "needs_name": name.startswith("__pending_"), "rename_price": PET_RENAME_PRICE,
         "level": xp // 100 + 1, "xp": xp % 100,
         "hungry": status.get("is_hungry", True),
         "feed_price": PET_FEED_PRICE,
