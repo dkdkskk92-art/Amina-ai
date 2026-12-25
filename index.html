@@ -488,7 +488,7 @@
         let trackingSwipe = false;
 
         document.addEventListener('touchstart', e => {
-            if (e.touches.length !== 1) {
+            if (e.touches.length !== 1 || e.composedPath().some(el => el instanceof Element && el.matches('model-viewer, .pet-actions'))) {
                 trackingSwipe = false;
                 return;
             }
@@ -917,28 +917,36 @@
                 }
                 const bar = n => '▰'.repeat(Math.round(n / 100 * 7)) + '▱'.repeat(7 - Math.round(n / 100 * 7));
                 view.innerHTML = `
-                    ${p.model ? `<model-viewer src="${p.model}" camera-controls autoplay shadow-intensity="1" style="width:100%;height:280px;"></model-viewer>` : ''}
+                    ${p.model ? `<model-viewer src="${p.model}" camera-controls disable-zoom disable-pan touch-action="pan-y" autoplay shadow-intensity="1" style="width:100%;height:280px;"></model-viewer>` : ''}
                     <h3 id="pet-name"></h3>
                     <p>⭐ Уровень: ${p.level}</p>
                     <p>Опыт: ${bar(p.xp)} ${p.xp}/100</p>
                     <p>😊 Настроение: ${bar(p.mood)} ${p.mood}/100</p>
                     <p>${p.hungry ? '🍽️ Хочет кушать' : '🍽️ Сыт'}</p>
-                    <button class="btn" onclick="renamePet()">📛 ${p.needs_name ? 'Назвать питомца — бесплатно' : 'Сменить имя — ' + p.rename_price + ' msg'}</button>
-                    <button class="btn" onclick="loadPet('feed')">🍽️ Кормить — ${p.feed_price} msg</button>
-                    <button class="btn" onclick="loadPet('pet')">🤚 Погладить</button>
-                    <button class="btn" onclick="loadPet('wash')">🛁 Помыть</button>
-                    <button class="btn" onclick="loadPet('play')">🎮 Играть</button>
+                    <div class="pet-actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0;">
+                    <button class="btn" style="margin:0;min-height:44px;" onclick="renamePet()">📛 ${p.needs_name ? 'Назвать питомца — бесплатно' : 'Сменить имя — ' + p.rename_price + ' msg'}</button>
+                    <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('feed')">🍽️ Кормить — ${p.feed_price} msg</button>
+                    <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('pet')">🤚 Погладить</button>
+                    <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('wash')">🛁 Помыть</button>
+                    <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('play')">🎮 Играть</button>
+                    </div>
                     <p>Баланс: ${data.balance} msg</p>`;
                 document.getElementById('pet-name').textContent = p.needs_name ? 'Питомец без имени' : p.name;
                 const viewer = view.querySelector('model-viewer');
                 if (viewer) {
                     const startAnimations = () => {
                         const clips = viewer.availableAnimations || [];
-                        if (!clips.length) return;
+                        if (!clips.length) {
+                            if (action) viewer.animate([{transform:'scale(1)'},{transform:'scale(1.05)'},{transform:'scale(1)'}], {duration:650});
+                            return;
+                        }
                         const findClip = words => clips.find(x => words.some(w => x.toLowerCase().includes(w)));
                         const idle = findClip(['idle']) || clips[0];
                         const actionClips = {feed: ['eat', 'feed'], pet: ['idle_alt', 'idle'], wash: ['idle_alt', 'idle'], play: ['jump', 'run', 'walk']};
                         const chosen = action && findClip(actionClips[action] || []);
+                        if (action) {
+                            viewer.animate([{transform:'scale(1)'},{transform:'scale(1.05) translateY(-5px)'},{transform:'scale(1)'}], {duration:650, easing:'ease-in-out'});
+                        }
                         viewer.animationName = chosen || idle;
                         viewer.play(chosen && chosen !== idle ? {repetitions: 1} : undefined);
                         if (chosen && chosen !== idle) {
