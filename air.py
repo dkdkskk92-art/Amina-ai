@@ -1150,7 +1150,7 @@ def _build_pets_all() -> tuple:
         lines.append(f"└─ {emoji} <b>{name}</b> — {chance}%")
 
     lines.append("")
-    lines.append(f"💎 <b>Редкий кейс</b> ({PET_CASE_PRICE_RARE} msg, VIP):")
+    lines.append(f"💎 <b>Редкий кейс</b> ({PET_CASE_PRICE_RARE} msg):")
     for ptype, chance in PET_RARE_CASE.items():
         emoji, name, _ = PET_TYPES[ptype]
         lines.append(f"└─ {emoji} <b>{name}</b> — {chance}%")
@@ -2625,7 +2625,6 @@ CASES = {
         "vip_days": 0,
         "is_pet_case": True,
         "pet_pool": "rare",
-        "vip_only": True,
 },
     "weddingcase": {
         "name": "💍 Свадебный кейс",
