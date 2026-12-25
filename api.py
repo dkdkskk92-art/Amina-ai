@@ -363,7 +363,7 @@ async def handle_get_shop_items(request):
 
         cases_list = []
         for key, data in LOCAL_CASES.items():
-            if key == "weddingcase" or key == "petcase" or key == "petrarecase":
+            if key == "weddingcase":
                 continue
             case_item = {
                 "id": key,
