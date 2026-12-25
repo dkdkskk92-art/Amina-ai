@@ -893,7 +893,62 @@
             const name = prompt('Введи имя питомца (до 15 символов):');
             if (name && name.trim()) loadPet('rename', name.trim());
         }
+        let petRequest = false;
+        function petReaction(viewer, effects, action, kind) {
+            if (!viewer || !action || action === 'rename') return;
+            const food = {fox:'🫐', owl:'🍖', pig:'🍎', sheep:'🌿', cat:'🐟', cow:'🌾'};
+            const toy = {fox:'🎾', owl:'🪶', pig:'🎾', sheep:'🧶', cat:'🧶', cow:'🎾'};
+            const symbols = {feed:[food[kind] || '🍎'], pet:['💗','💕','💗'], wash:['🫧','🫧','🫧','🫧'], play:[toy[kind] || '🎾']};
+            effects.replaceChildren();
+            const clips = viewer.availableAnimations || [];
+            const words = {feed:['eat','feed'], pet:['happy','idle_alt'], wash:['shake','idle_alt'], play:['jump','run','walk']};
+            const find = list => clips.find(x => list.some(w => x.toLowerCase().includes(w)));
+            const idle = find(['idle']) || clips[0];
+            const chosen = find(words[action] || []);
+            if (chosen && chosen !== idle) {
+                viewer.animationName = chosen;
+                viewer.play({repetitions:1});
+                viewer.addEventListener('finished', () => {
+                    if (viewer.animationName === chosen && idle) {
+                        viewer.animationName = idle;
+                        viewer.play();
+                    }
+                }, {once:true});
+            }
+            const frames = {
+                feed:[{transform:'translateY(0)'},{transform:'translateY(5px) rotate(2deg)'},{transform:'translateY(0)'}],
+                pet:[{transform:'rotate(0)'},{transform:'rotate(-3deg)'},{transform:'rotate(3deg)'},{transform:'rotate(0)'}],
+                wash:[{transform:'rotate(0)'},{transform:'rotate(-4deg)'},{transform:'rotate(4deg)'},{transform:'rotate(0)'}],
+                play:[{transform:'translateY(0)'},{transform:'translateY(-12px)'},{transform:'translateY(0)'}]
+            };
+            if (frames[action]) viewer.animate(frames[action], {duration:1000, easing:'ease-in-out'});
+            (symbols[action] || []).forEach((symbol,i) => {
+                const el = document.createElement('span');
+                el.textContent = symbol;
+                el.style.cssText = 'position:absolute;font-size:26px;pointer-events:none;z-index:2;left:' + (action === 'feed' || action === 'play' ? '63%' : (25+i*14)+'%') + ';top:' + (action === 'feed' || action === 'play' ? '70%' : '48%') + ';';
+                effects.appendChild(el);
+                const frames = action === 'feed' ? [
+                    {transform:'translate(18px,0) scale(.8)',opacity:0},
+                    {transform:'translate(0,0) scale(1)',opacity:1,offset:.2},
+                    {transform:'translate(-20px,-12px) scale(.7)',opacity:1,offset:.7},
+                    {transform:'translate(-26px,-15px) scale(0)',opacity:0}
+                ] : action === 'play' ? [
+                    {transform:'translate(20px,0) rotate(0)',opacity:0},
+                    {transform:'translate(0,-12px) rotate(-30deg)',opacity:1,offset:.3},
+                    {transform:'translate(-18px,0) rotate(-60deg)',opacity:1,offset:.7},
+                    {transform:'translate(-28px,0) scale(.7)',opacity:0}
+                ] : [
+                    {transform:'translateY(0) scale(.6)',opacity:0},
+                    {transform:'translateY(-12px) scale(1)',opacity:1,offset:.3},
+                    {transform:'translateY(-65px) scale(.8)',opacity:0}
+                ];
+                const anim = el.animate(frames,{duration:1100,delay:i*100,easing:'ease-out',fill:'both'});
+                anim.onfinish = () => el.remove();
+            });
+        }
         async function loadPet(action = null, name = null) {
+            if (petRequest) return;
+            petRequest = true;
             const view = document.getElementById('pet-view');
             const notice = document.getElementById('pet-notice');
             if (action) view.querySelectorAll('button').forEach(b => b.disabled = true);
@@ -906,7 +961,6 @@
                 const data = await res.json();
                 if (!res.ok) {
                     notice.textContent = data.error || 'Ошибка';
-                    view.querySelectorAll('button').forEach(b => b.disabled = false);
                     return;
                 }
                 notice.textContent = action ? '✅ Готово!' : '';
@@ -915,9 +969,36 @@
                     view.innerHTML = '<p>У тебя пока нет питомца. Открой кейс питомца во вкладке «Игры».</p>';
                     return;
                 }
+                let stage = view.querySelector('.pet-stage');
+                if (!stage) {
+                    view.innerHTML = '<div class="pet-stage" style="position:relative;"><div class="pet-effects" style="position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden;"></div></div><div class="pet-info"></div>';
+                    stage = view.querySelector('.pet-stage');
+                }
+                let viewer = stage.querySelector('model-viewer');
+                if (viewer && viewer.getAttribute('src') !== p.model) {
+                    viewer.remove();
+                    viewer = null;
+                }
+                if (!viewer && p.model) {
+                    viewer = document.createElement('model-viewer');
+                    viewer.setAttribute('camera-controls','');
+                    viewer.setAttribute('disable-zoom','');
+                    viewer.setAttribute('disable-pan','');
+                    viewer.setAttribute('touch-action','pan-y');
+                    viewer.setAttribute('autoplay','');
+                    viewer.setAttribute('shadow-intensity','1');
+                    viewer.style.cssText = 'width:100%;height:280px;';
+                    viewer.setAttribute('src',p.model);
+                    stage.prepend(viewer);
+                    viewer.addEventListener('load', () => {
+                        const clips = viewer.availableAnimations || [];
+                        const idle = clips.find(x => x.toLowerCase().includes('idle')) || clips[0];
+                        if (idle) { viewer.animationName = idle; viewer.play(); }
+                    }, {once:true});
+                }
                 const bar = n => '▰'.repeat(Math.round(n / 100 * 7)) + '▱'.repeat(7 - Math.round(n / 100 * 7));
-                view.innerHTML = `
-                    ${p.model ? `<model-viewer src="${p.model}" camera-controls disable-zoom disable-pan touch-action="pan-y" autoplay shadow-intensity="1" style="width:100%;height:280px;"></model-viewer>` : ''}
+                const info = view.querySelector('.pet-info');
+                info.innerHTML = `
                     <h3 id="pet-name"></h3>
                     <p>⭐ Уровень: ${p.level}</p>
                     <p>Опыт: ${bar(p.xp)} ${p.xp}/100</p>
@@ -931,36 +1012,15 @@
                     <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('play')">🎮 Играть</button>
                     </div>
                     <p>Баланс: ${data.balance} msg</p>`;
-                document.getElementById('pet-name').textContent = p.needs_name ? 'Питомец без имени' : p.name;
-                const viewer = view.querySelector('model-viewer');
-                if (viewer) {
-                    const startAnimations = () => {
-                        const clips = viewer.availableAnimations || [];
-                        if (!clips.length) {
-                            if (action) viewer.animate([{transform:'scale(1)'},{transform:'scale(1.05)'},{transform:'scale(1)'}], {duration:650});
-                            return;
-                        }
-                        const findClip = words => clips.find(x => words.some(w => x.toLowerCase().includes(w)));
-                        const idle = findClip(['idle']) || clips[0];
-                        const actionClips = {feed: ['eat', 'feed'], pet: ['idle_alt', 'idle'], wash: ['idle_alt', 'idle'], play: ['jump', 'run', 'walk']};
-                        const chosen = action && findClip(actionClips[action] || []);
-                        if (action) {
-                            viewer.animate([{transform:'scale(1)'},{transform:'scale(1.05) translateY(-5px)'},{transform:'scale(1)'}], {duration:650, easing:'ease-in-out'});
-                        }
-                        viewer.animationName = chosen || idle;
-                        viewer.play(chosen && chosen !== idle ? {repetitions: 1} : undefined);
-                        if (chosen && chosen !== idle) {
-                            viewer.addEventListener('finished', () => {
-                                viewer.animationName = idle;
-                                viewer.play();
-                            }, {once: true});
-                        }
-                    };
-                    viewer.addEventListener('load', startAnimations, {once: true});
+                info.querySelector('#pet-name').textContent = p.needs_name ? 'Питомец без имени' : p.name;
+                if (action) {
+                    petReaction(viewer, stage.querySelector('.pet-effects'), action, p.type);
+                    loadProfile();
                 }
-                if (action) loadProfile();
             } catch (e) {
                 notice.textContent = 'Ошибка сети. Попробуй ещё раз.';
+            } finally {
+                petRequest = false;
                 view.querySelectorAll('button').forEach(b => b.disabled = false);
             }
         }
