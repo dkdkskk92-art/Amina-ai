@@ -780,9 +780,71 @@ async def serialize_user_requests(request, handler):
     async with lock:
         return await handler(request)
 
+from database import (
+    PET_TYPES, PET_FEED_PRICE, PET_MOOD_MAX, PET_ACTION_COOLDOWN,
+    pet_get_active, pet_get_status, pet_feed, pet_update_mood,
+    pet_action_get_cooldown, pet_action_set_cooldown, pet_xp_get, pet_xp_add,
+)
+
+
+async def handle_pet(request):
+    user = validate_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+    if not user or not get_user(user["id"]):
+        return web.json_response({"error": "Нет доступа"}, status=403)
+    uid = user["id"]
+    pet = pet_get_active(uid)
+    if not pet:
+        pets = __import__("database").pet_get_by_user(uid)
+        pet = pets[0] if pets else None
+    if not pet:
+        return web.json_response({"pet": None})
+    pid, _, kind, name, mood, *_ = pet
+    if request.method == "POST":
+        try:
+            action = (await request.json()).get("action")
+        except (ValueError, AttributeError):
+            return web.json_response({"error": "Неверный запрос"}, status=400)
+        if action == "feed":
+            status = pet_get_status(pid)
+            if not status or not status["is_hungry"]:
+                return web.json_response({"error": "Питомец ещё сыт"}, status=400)
+            spent, _ = try_spend_balance(uid, PET_FEED_PRICE)
+            if not spent:
+                return web.json_response({"error": "Недостаточно msg"}, status=400)
+            log_transaction(uid, uid, -PET_FEED_PRICE, "pet_feed")
+            pet_feed(pid)
+        elif action in ("pet", "wash", "play"):
+            last = pet_action_get_cooldown(pid, action)
+            if last:
+                try:
+                    if datetime.now() - datetime.fromisoformat(last) < PET_ACTION_COOLDOWN:
+                        return web.json_response({"error": "Действие на перезарядке"}, status=400)
+                except ValueError:
+                    pass
+            pet_action_set_cooldown(pid, action)
+            pet_update_mood(pid, min(PET_MOOD_MAX, mood + 10))
+        else:
+            return web.json_response({"error": "Неизвестное действие"}, status=400)
+        pet_xp_add(pid)
+        pet = pet_get_active(uid) or pet
+        mood = pet[4]
+    xp = pet_xp_get(pid)
+    status = pet_get_status(pid) or {}
+    return web.json_response({"pet": {
+        "type": kind, "name": name, "mood": mood,
+        "level": xp // 100 + 1, "xp": xp % 100,
+        "hungry": status.get("is_hungry", True),
+        "feed_price": PET_FEED_PRICE,
+        "model": "/pet-models/animal_" + kind + ".glb" if kind in PET_TYPES else None,
+    }, "balance": get_balance(uid)})
+
+
 app = web.Application(middlewares=[serialize_user_requests])
 app.on_startup.append(on_startup)
 
+app.router.add_get('/api/pet', handle_pet)
+app.router.add_post('/api/pet', handle_pet)
+app.router.add_static('/pet-models/', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'miniapp/assets/pets/models'))
 app.router.add_get('/', index_handler)
 app.router.add_get('/api/bg', handle_get_bg)
 app.router.add_get('/api/newyear_bg', handle_get_newyear_bg)
