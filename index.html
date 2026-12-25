@@ -887,7 +887,11 @@
             } catch(e) { tg.showAlert('Ошибка сети'); }
         }
 
-        async function loadPet(action = null) {
+        function renamePet() {
+            const name = prompt('Введи имя питомца (до 15 символов):');
+            if (name && name.trim()) loadPet('rename', name.trim());
+        }
+        async function loadPet(action = null, name = null) {
             const view = document.getElementById('pet-view');
             const notice = document.getElementById('pet-notice');
             if (action) view.querySelectorAll('button').forEach(b => b.disabled = true);
@@ -895,7 +899,7 @@
                 const res = await fetch(`${API_URL}/api/pet`, {
                     method: action ? 'POST' : 'GET',
                     headers: {'X-Telegram-Init-Data': tg.initData, 'Content-Type': 'application/json'},
-                    ...(action ? {body: JSON.stringify({action})} : {})
+                    ...(action ? {body: JSON.stringify({action, name})} : {})
                 });
                 const data = await res.json();
                 if (!res.ok) {
@@ -906,7 +910,7 @@
                 notice.textContent = action ? '✅ Готово!' : '';
                 const p = data.pet;
                 if (!p) {
-                    view.innerHTML = '<p>У тебя пока нет питомца. Получи его в боте через /cases, затем открой /pet.</p>';
+                    view.innerHTML = '<p>У тебя пока нет питомца. Открой кейс питомца во вкладке «Игры».</p>';
                     return;
                 }
                 const bar = n => '▰'.repeat(Math.round(n / 100 * 7)) + '▱'.repeat(7 - Math.round(n / 100 * 7));
@@ -917,12 +921,13 @@
                     <p>Опыт: ${bar(p.xp)} ${p.xp}/100</p>
                     <p>😊 Настроение: ${bar(p.mood)} ${p.mood}/100</p>
                     <p>${p.hungry ? '🍽️ Хочет кушать' : '🍽️ Сыт'}</p>
+                    <button class="btn" onclick="renamePet()">📛 ${p.needs_name ? 'Назвать питомца — бесплатно' : 'Сменить имя — ' + p.rename_price + ' msg'}</button>
                     <button class="btn" onclick="loadPet('feed')">🍽️ Кормить — ${p.feed_price} msg</button>
                     <button class="btn" onclick="loadPet('pet')">🤚 Погладить</button>
                     <button class="btn" onclick="loadPet('wash')">🛁 Помыть</button>
                     <button class="btn" onclick="loadPet('play')">🎮 Играть</button>
                     <p>Баланс: ${data.balance} msg</p>`;
-                document.getElementById('pet-name').textContent = p.name;
+                document.getElementById('pet-name').textContent = p.needs_name ? 'Питомец без имени' : p.name;
                 const viewer = view.querySelector('model-viewer');
                 if (viewer) {
                     const startAnimations = () => {
