@@ -844,7 +844,17 @@ app.on_startup.append(on_startup)
 
 app.router.add_get('/api/pet', handle_pet)
 app.router.add_post('/api/pet', handle_pet)
-app.router.add_static('/pet-models/', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'miniapp/assets/pets/models'))
+async def pet_model_file(request):
+    filename = request.match_info["filename"]
+    allowed = {"animal_" + kind + ".glb" for kind in PET_TYPES}
+    if filename not in allowed:
+        raise web.HTTPNotFound()
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "miniapp", "assets", "pets", "models", filename)
+    if not os.path.isfile(path):
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
+
+app.router.add_get('/pet-models/{filename}', pet_model_file)
 app.router.add_get('/', index_handler)
 app.router.add_get('/api/bg', handle_get_bg)
 app.router.add_get('/api/newyear_bg', handle_get_newyear_bg)
