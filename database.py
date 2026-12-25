@@ -3981,25 +3981,17 @@ def set_ball_cooldown(user_id: int):
 # =====================================
 
 PET_TYPES = {
-    # обычный кейс
-    "bird":      ("🐦", "Птица",   "common"),
-    "spider":    ("🕷", "Паук",    "rare"),
-    "cat":       ("🐱", "Кот",      "common"),
-    "dog":       ("🐶", "Собака",   "common"),
-    "snake":     ("🐍", "Змея",     "common"),
-    "hamster":   ("🐹", "Хомяк",    "common"),
-    # редкий кейс
-    "mouse":     ("🐭", "Мышь",     "rare"),
-    "rabbit":    ("🐰", "Заяц",     "rare"),
-    "turtle":    ("🐢", "Черепаха", "rare"),
-    "fish":      ("🐟", "Рыбка",    "rare"),
-    "bear":      ("🐻", "Медведь",  "rare"),
-    "fox":       ("🦊", "Лиса",     "rare"),
+    "cat": ("🐱", "Кот", "common"),
+    "fox": ("🦊", "Лиса", "rare"),
+    "owl": ("🦉", "Сова", "rare"),
+    "pig": ("🐷", "Свинья", "common"),
+    "sheep": ("🐑", "Овца", "common"),
+    "cow": ("🐮", "Корова", "common"),
 }
 
 PET_ACTION_COOLDOWN = timedelta(hours=1)
 PET_FEED_COOLDOWN = timedelta(hours=12)
-PET_DEATH_TIME = timedelta(hours=36)
+PET_DEATH_TIME = timedelta.max  # Питомцы не умирают
 PET_FEED_PRICE = 500
 PET_MOOD_DECAY_PER_HOUR = 20
 PET_MOOD_MAX = 100
@@ -4031,7 +4023,9 @@ def pet_add(user_id: int, pet_type: str, pet_name: str) -> int:
         # Есть ли уже питомцы?
         cur.execute("SELECT COUNT(*) FROM user_pets WHERE user_id = %s", (user_id,))
         count = cur.fetchone()[0]
-        is_active = 1 if count == 0 else 0
+        if count >= 1:
+            return 0
+        is_active = 1
 
         now = datetime.now().isoformat()
         cur.execute(
@@ -4224,7 +4218,7 @@ def pet_get_status(pet_id: int) -> dict:
             "hours_left_until_hungry": 0,
             "hours_left_until_death": 0,
             "is_hungry": True,
-            "is_dying": True,
+            "is_dying": False,
             "hours_since_fed": 999,
         }
 
@@ -4238,14 +4232,14 @@ def pet_get_status(pet_id: int) -> dict:
     elapsed_hours = elapsed.total_seconds() / 3600
 
     hours_until_hungry = max(0, 12 - elapsed_hours)
-    hours_until_death = max(0, 36 - elapsed_hours)
+    hours_until_death = float("inf")
 
     return {
         "fed_at": fed_at,
         "hours_left_until_hungry": hours_until_hungry,
         "hours_left_until_death": hours_until_death,
         "is_hungry": elapsed_hours >= 12,
-        "is_dying": 0 < hours_until_death <= 1,
+        "is_dying": False,
         "hours_since_fed": elapsed_hours,
     }
 
