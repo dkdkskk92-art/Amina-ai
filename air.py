@@ -21,6 +21,7 @@ import asyncio
 import random
 import time
 from datetime import datetime, timedelta, timezone
+from database import pet_xp_get, pet_xp_add
 from database import (
     
     get_next_custom_id,
@@ -1114,6 +1115,8 @@ def _build_pet_menu(user_id: int) -> tuple:
     lines.append(f"{emoji} <b>Питомец:</b> {type_name}")
     lines.append(f"📛 <b>Имя:</b> {pname}")
     lines.append(f"{mood_emoji} <b>Настроение:</b> {mood}/{PET_MOOD_MAX}")
+    xp = pet_xp_get(pid)
+    lines.append(f"⭐ Уровень: {xp // 100 + 1} · Опыт: {xp % 100}/100")
     lines.append(status_line)
 
     text = "\n".join(lines)
@@ -1747,6 +1750,7 @@ async def _cb_pet_feed_locked(callback: CallbackQuery):
         return
     log_transaction(user.id, user.id, -PET_FEED_PRICE, "pet_feed")
     pet_feed(pid)
+    pet_xp_add(pid)
 
     # Обновляем меню
     text, kb = _build_pet_menu(user.id)
@@ -1829,6 +1833,7 @@ async def _pet_do_action_locked(user_id: int, pet_id: int, action: str, edit_tar
 
     # ─── Ставим кулдаун ───
     pet_action_set_cooldown(pid, action)
+    pet_xp_add(pid)
 
     # ─── Фраза ───
     phrases = PET_ACTION_PHRASES.get(action, ["Ты сделал что-то с {name}"])
