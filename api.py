@@ -100,7 +100,7 @@ CASES = {
     },
     "petcase": {
         "name": "🐾 Обычный кейс питомца",
-        "price": 4000,
+        "price": 5000,
         "cooldown_normal": 0,
         "cooldown_vip": 0,
         "frame_delay": 0.6,
@@ -113,7 +113,7 @@ CASES = {
     },
     "petrarecase": {
         "name": "🐾 Редкий кейс питомца",
-        "price": 7000,
+        "price": 15000,
         "cooldown_normal": 0,
         "cooldown_vip": 0,
         "frame_delay": 0.6,
@@ -123,7 +123,6 @@ CASES = {
         "vip_days": 0,
         "is_pet_case": True,
         "pet_pool": "rare",
-        "vip_only": True,
     },
     "weddingcase": {
         "name": "💍 Свадебный кейс",
