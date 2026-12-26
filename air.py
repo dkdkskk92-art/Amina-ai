@@ -508,6 +508,9 @@ dp = Dispatcher()
 from group_features import install_group_features, has_profanity_mark
 install_group_features(dp, bot)
 
+from inline_rp import install_inline_rp
+install_inline_rp(dp, bot)
+
 # Приглашения
 _duel_invites: dict = {}
 _marry_invites: dict = {}
