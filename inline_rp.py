@@ -141,7 +141,7 @@ def install_inline_rp(dp, bot):
 
     # Секретное сообщение обычным сообщением-ответом:
     # @AminaGame текст (в ответ на сообщение получателя).
-    @dp.message(F.text)
+    @dp.message(F.text.startswith("@AminaGame "))
     async def secret_mention_reply(message):
         text_value = (message.text or "").strip()
         if not text_value.lower().startswith("@aminagame "):
