@@ -139,65 +139,6 @@ def install_inline_rp(dp, bot):
     lock = asyncio.Lock()
     _init()
 
-    # Секретное сообщение обычным сообщением-ответом:
-    # @AminaGame текст (в ответ на сообщение получателя).
-    @dp.message(F.text.startswith("@AminaGame "))
-    async def secret_mention_reply(message):
-        text_value = (message.text or "").strip()
-        if not text_value.lower().startswith("@aminagame "):
-            return
-        replied = message.reply_to_message
-        if not replied or not replied.from_user or replied.from_user.is_bot:
-            return
-        if not message.from_user or message.from_user.is_bot:
-            return
-        body = text_value[len("@AminaGame"):].strip()
-        if not body or len(body) > 180:
-            await message.reply("Текст скрытого сообщения должен содержать 1–180 символов.")
-            return
-        recipient = replied.from_user
-        token = _save("secret", message.from_user, recipient.id, body)
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
-        ]])
-        text = (f"💌 <b>Скрытое сообщение</b>\\n\\nОт: {_mention(message.from_user.id, message.from_user.full_name, message.from_user.username)}"
-                f"\\nКому: {_mention(recipient.id, recipient.full_name, recipient.username)}")
-        try:
-            await message.delete()
-        except TelegramBadRequest:
-            await message.answer("⚠️ Не удалось удалить исходное сообщение. Дайте боту право удалять сообщения.")
-            return
-        await message.answer(text, parse_mode="HTML", reply_markup=keyboard)
-
-    # В inline-запросе Telegram не передаёт автора сообщения, на которое отвечают.
-    # Для реплая используется обычная команда в группе.
-    @dp.message(Command("secret"))
-    async def secret_reply(message):
-        replied = message.reply_to_message
-        if not replied or not replied.from_user or replied.from_user.is_bot:
-            await message.reply("Ответьте на сообщение пользователя командой /secret текст.")
-            return
-        if not message.from_user or message.from_user.is_bot:
-            return
-        parts = (message.text or "").split(maxsplit=1)
-        body = parts[1].strip() if len(parts) > 1 else ""
-        if not body or len(body) > 180:
-            await message.reply("Укажите текст после /secret (1–180 символов).")
-            return
-        recipient = replied.from_user
-        token = _save("secret", message.from_user, recipient.id, body)
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
-        ]])
-        text = (f"💌 <b>Скрытое сообщение</b>\\n\\nОт: {_mention(message.from_user.id, message.from_user.full_name, message.from_user.username)}"
-                f"\\nКому: {_mention(recipient.id, recipient.full_name, recipient.username)}")
-        try:
-            await message.delete()
-        except TelegramBadRequest:
-            await message.answer("⚠️ Не удалось удалить исходную команду. Её текст мог быть виден участникам. Дайте боту право удалять сообщения.")
-            return
-        await message.answer(text, parse_mode="HTML", reply_markup=keyboard)
-
     @dp.inline_query()
     async def inline_rp(query: InlineQuery):
         raw = query.query.strip()
