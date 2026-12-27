@@ -201,15 +201,25 @@ def install_inline_rp(dp, bot):
                 "Текст увидят только вы и получатель", text, keyboard)], cache_time=0, is_personal=True)
             return
 
-        # После полного названия действия можно написать текст через пробел или |.
+        # Дополнительный текст можно указать на следующей строке после команды.
+        # Для совместимости также поддерживается старый формат: команда текст / команда | текст.
+        rp_lines = raw.splitlines()
+        rp_command = rp_lines[0].strip()
+        rp_lower = rp_command.lower().replace("ё", "е")
+        next_text = "\\n".join(line.strip() for line in rp_lines[1:] if line.strip()).strip()
         exact = sorted(enumerate(ACTIONS), key=lambda x: len(x[1][0]), reverse=True)
         chosen = None
         custom = ""
         for i, action in exact:
-            cmd = action[0]
-            if lower.startswith(cmd + " ") or lower.startswith(cmd + "|"):
+            cmd = action[0].replace("ё", "е")
+            if rp_lower == cmd:
                 chosen = i
-                custom = raw[len(cmd):].lstrip(" |").strip()
+                custom = next_text
+                break
+            if rp_lower.startswith(cmd + " ") or rp_lower.startswith(cmd + "|"):
+                chosen = i
+                inline_text = rp_command[len(action[0]):].lstrip(" |").strip()
+                custom = "\\n".join(part for part in (inline_text, next_text) if part)
                 break
         if chosen is not None and len(custom) > 20:
             await query.answer([], cache_time=0, is_personal=True,
