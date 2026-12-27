@@ -12694,24 +12694,28 @@ async def cmd_setver(message: Message):
     if soon_html:
         preview += f"\n\n━━━━━━━━━━━━━━━\n\n{soon_html}"
 
-    confirm_kb = InlineKeyboardMarkup(inline_keyboard=button_rows + [[
+    # Превью обновления отправляем отдельно; пользовательские URL-кнопки
+    # остаются только под самим обновлением, а подтверждение — отдельным сообщением.
+    preview_kb = InlineKeyboardMarkup(inline_keyboard=button_rows) if button_rows else None
+    if photo_id and len(preview) <= 1024:
+        await message.answer_photo(
+            photo_id, caption=preview, parse_mode="HTML", reply_markup=preview_kb
+        )
+    elif photo_id:
+        await message.answer_photo(photo_id)
+        await message.answer(preview, parse_mode="HTML", reply_markup=preview_kb)
+    else:
+        await message.answer(preview, parse_mode="HTML", reply_markup=preview_kb)
+
+    confirm_kb = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="📢 Отправить всем", callback_data="broadcast_yes"),
         InlineKeyboardButton(text="❌ Не отправлять", callback_data="broadcast_no"),
     ]])
-
-    prompt = (
-        f"✅ <b>Версия обновлена!</b>\n\n"
-        f"<b>Превью:</b>\n\n{preview}\n\n"
-        f"━━━━━━━━━━━━━━━\n\n"
-        f"📢 <b>Разослать уведомление всем юзерам?</b>"
+    await message.answer(
+        "📢 <b>Отправить это обновление всем пользователям?</b>",
+        parse_mode="HTML",
+        reply_markup=confirm_kb
     )
-    if photo_id and len(prompt) <= 1024:
-        await message.answer_photo(photo_id, caption=prompt, parse_mode="HTML", reply_markup=confirm_kb)
-    elif photo_id:
-        await message.answer_photo(photo_id, caption="📷 Фото обновления")
-        await message.answer(prompt, parse_mode="HTML", reply_markup=confirm_kb)
-    else:
-        await message.answer(prompt, parse_mode="HTML", reply_markup=confirm_kb)
 
 
 @dp.callback_query(lambda c: c.data in ("broadcast_yes", "broadcast_no"))
