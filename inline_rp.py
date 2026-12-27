@@ -1,7 +1,6 @@
-"""Инлайн-РП для личных переписок Telegram."""
-import asyncio
+"""Инлайн-РП и скрытые сообщения Telegram."""
 import html
-from collections import OrderedDict
+import secrets
 
 from aiogram import F
 from aiogram.exceptions import TelegramBadRequest
@@ -9,8 +8,9 @@ from aiogram.types import (
     InlineQuery, InlineQueryResultArticle, InputTextMessageContent,
     InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery,
 )
+from database import get_conn, release_conn, get_user, get_user_by_custom_id
 
-# Команда, эмодзи, предложение, результат. {target} — имя собеседника.
+# Первые десять индексов сохранены для старых кнопок.
 ACTIONS = (
     ("погладить", "🐾", "хочет тебя погладить", "погладил(а) {target}"),
     ("обнять", "🫂", "хочет тебя обнять", "обнял(а) {target}"),
@@ -22,44 +22,233 @@ ACTIONS = (
     ("дать пять", "✋", "хочет дать тебе пять", "дал(а) пять: {target}"),
     ("потрепать", "🧸", "хочет потрепать тебя по голове", "потрепал(а) по голове: {target}"),
     ("покормить", "🍪", "хочет тебя покормить", "покормил(а) {target}"),
+    ("укусить", "🦷", "хочет тебя укусить", "укусил(а) {target}"),
+    ("пожалеть", "🥹", "хочет тебя пожалеть", "пожалел(а) {target}"),
+    ("ударить", "👊", "хочет тебя ударить", "ударил(а) {target}"),
+    ("пнуть", "🦵", "хочет тебя пнуть", "пнул(а) {target}"),
+    ("укусить за ухо", "🐱", "хочет укусить тебя за ушко", "укусил(а) за ушко: {target}"),
+    ("подарить цветы", "💐", "хочет подарить тебе цветы", "подарил(а) цветы: {target}"),
+    ("подарить сердце", "❤️", "хочет подарить тебе сердце", "подарил(а) сердце: {target}"),
+    ("взять за руку", "🤝", "хочет взять тебя за руку", "взял(а) за руку: {target}"),
+    ("поклониться", "🙇", "хочет тебе поклониться", "поклонился(ась): {target}"),
+    ("помахать", "👋", "хочет тебе помахать", "помахал(а): {target}"),
+    ("погладить по щеке", "🫶", "хочет погладить тебя по щеке", "погладил(а) по щеке: {target}"),
+    ("ущипнуть", "🤏", "хочет тебя ущипнуть", "ущипнул(а) {target}"),
+    ("подарить плюшку", "🧸", "хочет подарить тебе плюшевого медведя", "подарил(а) плюшевого медведя: {target}"),
+    ("сделать массаж", "💆", "хочет сделать тебе массаж", "сделал(а) массаж: {target}"),
+    ("покружить", "💫", "хочет тебя покружить", "покружил(а) {target}"),
+    ("положить голову", "😴", "хочет положить голову тебе на плечо", "положил(а) голову на плечо: {target}"),
+    ("показать язык", "😛", "хочет показать тебе язык", "показал(а) язык: {target}"),
+    ("дать конфету", "🍬", "хочет угостить тебя конфетой", "угостил(а) конфетой: {target}"),
+    ("погрозить", "😠", "хочет погрозить тебе пальцем", "погрозил(а) пальцем: {target}"),
+    ("подарить поцелуй", "😘", "хочет послать тебе воздушный поцелуй", "послал(а) воздушный поцелуй: {target}"),
 )
 
 
+def _init():
+    conn = get_conn()
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS inline_messages (
+            token TEXT PRIMARY KEY, kind TEXT NOT NULL, sender_id INTEGER NOT NULL,
+            sender_name TEXT NOT NULL, recipient_id INTEGER, body TEXT NOT NULL,
+            action_id INTEGER, completed INTEGER NOT NULL DEFAULT 0
+        )""")
+        conn.commit()
+    finally:
+        release_conn(conn)
+
+
+def _save(kind, sender, recipient_id, body, action_id=None):
+    token = secrets.token_urlsafe(16)
+    conn = get_conn()
+    try:
+        conn.execute(
+            "INSERT INTO inline_messages (token,kind,sender_id,sender_name,recipient_id,body,action_id) VALUES (?,?,?,?,?,?,?)",
+            (token, kind, sender.id, sender.full_name, recipient_id, body, action_id),
+        )
+        conn.commit()
+    finally:
+        release_conn(conn)
+    return token
+
+
+def _load(token):
+    conn = get_conn()
+    try:
+        return conn.execute(
+            "SELECT kind,sender_id,sender_name,recipient_id,body,action_id,completed FROM inline_messages WHERE token=?",
+            (token,),
+        ).fetchone()
+    finally:
+        release_conn(conn)
+
+
+def _finish(token):
+    conn = get_conn()
+    try:
+        conn.execute("UPDATE inline_messages SET completed=1 WHERE token=?", (token,))
+        conn.commit()
+    finally:
+        release_conn(conn)
+
+
+def _mention(uid, name, username=None):
+    label = html.escape("@" + username if username else name)
+    return f'<a href="tg://user?id={int(uid)}">{label}</a>'
+
+
+def _recipient(spec):
+    """@username и внутренний ID ищутся среди зарегистрированных игроков."""
+    spec = spec.strip()
+    if spec.startswith("@"):
+        conn = get_conn()
+        try:
+            row = conn.execute(
+                "SELECT user_id,full_name,username FROM users WHERE lower(username)=lower(?)",
+                (spec[1:],),
+            ).fetchone()
+        finally:
+            release_conn(conn)
+        return row if row else None
+    if spec.lower().startswith("bot:"):
+        value = spec[4:]
+        row = get_user_by_custom_id(int(value)) if value.isdigit() else None
+    else:
+        value = spec[3:] if spec.lower().startswith("tg:") else spec
+        if not value.isdigit():
+            return None
+        row = get_user(int(value))
+    if row:
+        return row[0], row[2], row[1]
+    return None
+
+
+def _article(id_, title, description, text, keyboard=None):
+    return InlineQueryResultArticle(
+        id=id_, title=title, description=description,
+        input_message_content=InputTextMessageContent(message_text=text, parse_mode="HTML"),
+        reply_markup=keyboard,
+    )
+
+
 def install_inline_rp(dp, bot):
-    names = OrderedDict()
-    completed = OrderedDict()
+    import asyncio
     lock = asyncio.Lock()
+    _init()
 
     @dp.inline_query()
     async def inline_rp(query: InlineQuery):
-        search = query.query.strip().lower().replace("ё", "е")
-        sender = query.from_user.full_name
-        uid = query.from_user.id
-        names[uid] = sender
-        names.move_to_end(uid)
-        if len(names) > 10000:
-            names.popitem(last=False)
+        raw = query.query.strip()
+        sender = query.from_user
+        lower = raw.lower().replace("ё", "е")
+        if lower == "секрет" or lower.startswith("секрет "):
+            # Формат: секрет @username | текст
+            parts = raw.split(maxsplit=1)
+            rest = parts[1] if len(parts) == 2 else ""
+            if "|" not in rest:
+                await query.answer([_article("secret_help", "💌 Скрытое сообщение",
+                    "секрет @ник | текст", "💌 Укажите получателя и текст: секрет @ник | текст")],
+                    cache_time=0, is_personal=True)
+                return
+            spec, body = (s.strip() for s in rest.split("|", 1))
+            recipient = _recipient(spec)
+            if not recipient or not body or len(body) > 180:
+                reason = "Получатель не найден в базе бота" if not recipient else "Текст должен содержать 1–180 символов"
+                await query.answer([_article("secret_error", "⚠️ " + reason,
+                    "Проверьте ник или ID и текст", "⚠️ " + reason)], cache_time=0, is_personal=True)
+                return
+            uid, name, username = recipient
+            token = _save("secret", sender, uid, body)
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
+            ]])
+            text = (f"💌 <b>Скрытое сообщение</b>\n\nОт: {_mention(sender.id, sender.full_name, sender.username)}"
+                    f"\nКому: {_mention(uid, name or str(uid), username)}")
+            await query.answer([_article(token, "💌 Отправить скрытое сообщение",
+                "Текст увидят только вы и получатель", text, keyboard)], cache_time=0, is_personal=True)
+            return
+
+        # После полного названия действия можно написать текст через пробел или |.
+        exact = sorted(enumerate(ACTIONS), key=lambda x: len(x[1][0]), reverse=True)
+        chosen = None
+        custom = ""
+        for i, action in exact:
+            cmd = action[0]
+            if lower.startswith(cmd + " ") or lower.startswith(cmd + "|"):
+                chosen = i
+                custom = raw[len(cmd):].lstrip(" |").strip()
+                break
+        if chosen is not None and len(custom) > 20:
+            await query.answer([], cache_time=0, is_personal=True,
+                               switch_pm_text="Текст: максимум 20 символов", switch_pm_parameter="rp")
+            return
         results = []
         for i, (command, emoji, proposal, _) in enumerate(ACTIONS):
-            if search and not command.startswith(search):
+            if chosen is not None:
+                if i != chosen:
+                    continue
+            elif lower and not command.startswith(lower):
                 continue
-            prefix = f"irp:{uid}:{i}"
+            if custom:
+                token = _save("rp", sender, None, custom, i)
+                prefix = "irp2:" + token
+            else:
+                prefix = f"irp:{sender.id}:{i}"
             keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="Принять", callback_data=prefix+":y", style="success"),
-                InlineKeyboardButton(text="Отказаться", callback_data=prefix+":n", style="danger"),
+                InlineKeyboardButton(text="Принять", callback_data=prefix + ":y", style="success"),
+                InlineKeyboardButton(text="Отказаться", callback_data=prefix + ":n", style="danger"),
             ]])
-            results.append(InlineQueryResultArticle(
-                id=f"rp_{i}_{uid}",
-                title=f"{emoji} {command.capitalize()}",
-                description=f"{sender} {proposal}",
-                input_message_content=InputTextMessageContent(
-                    message_text=f"{emoji} <b>{html.escape(sender)}</b> {proposal}",
-                    parse_mode="HTML",
-                ),
-                reply_markup=keyboard,
+            results.append(_article(
+                f"rp_{i}_{sender.id}", f"{emoji} {command.capitalize()}",
+                f"{sender.full_name} {proposal}",
+                f"{emoji} <b>{html.escape(sender.full_name)}</b> {proposal}", keyboard,
             ))
         await query.answer(results, cache_time=0, is_personal=True)
 
+    @dp.callback_query(F.data.startswith("irpsec:"))
+    async def secret_view(call: CallbackQuery):
+        token = call.data.split(":", 1)[1]
+        row = _load(token)
+        if not row or row[0] != "secret":
+            await call.answer("Сообщение недоступно.", show_alert=True)
+        elif call.from_user.id not in (row[1], row[3]):
+            await call.answer("Это скрытое сообщение не для вас.", show_alert=True)
+        else:
+            await call.answer(row[4], show_alert=True)
+
+    @dp.callback_query(F.data.startswith("irp2:"))
+    async def custom_rp(call: CallbackQuery):
+        try:
+            _, token, choice = call.data.split(":")
+        except ValueError:
+            await call.answer("Некорректное действие.", show_alert=True)
+            return
+        async with lock:
+            row = _load(token)
+            if not row or row[0] != "rp" or row[6] or choice not in ("y", "n"):
+                await call.answer("Действие уже завершено или недоступно.", show_alert=True)
+                return
+            _, sender_id, sender_name, _, body, action_id, _ = row
+            if call.from_user.id == sender_id or not call.inline_message_id:
+                await call.answer("Ответить может только собеседник.", show_alert=True)
+                return
+            receiver = html.escape(call.from_user.full_name)
+            if choice == "n":
+                text = f"❌ <b>{receiver}</b> отказался(лась)"
+            else:
+                _, emoji, _, result = ACTIONS[action_id]
+                text = f"{emoji} <b>{html.escape(sender_name)}</b> " + result.format(target=f"<b>{receiver}</b>")
+                text += "\n\n💬 " + html.escape(body)
+            try:
+                await bot.edit_message_text(inline_message_id=call.inline_message_id,
+                                            text=text, parse_mode="HTML", reply_markup=None)
+            except TelegramBadRequest:
+                await call.answer("Действие уже завершено или недоступно.", show_alert=True)
+                return
+            _finish(token)
+            await call.answer()
+
+    # Совместимость с ранее отправленными РП-кнопками.
     @dp.callback_query(F.data.startswith("irp:"))
     async def inline_rp_answer(call: CallbackQuery):
         try:
@@ -70,38 +259,25 @@ def install_inline_rp(dp, bot):
         except (ValueError, AttributeError):
             await call.answer("Некорректное действие", show_alert=True)
             return
-        if call.from_user.id == sender_id:
+        if call.from_user.id == sender_id or not call.inline_message_id:
             await call.answer("Ответить может только собеседник.", show_alert=True)
-            return
-        if not call.inline_message_id:
-            await call.answer("Действие недоступно.", show_alert=True)
             return
         receiver = html.escape(call.from_user.full_name)
         emoji, result = ACTIONS[action_id][1], ACTIONS[action_id][3]
         if choice == "n":
             text = f"❌ <b>{receiver}</b> отказался(лась)"
         else:
-            sender = names.get(sender_id)
-            if not sender:
-                try:
-                    sender = (await bot.get_chat(sender_id)).full_name
-                except TelegramBadRequest:
-                    await call.answer("Предложение устарело, отправьте его заново.", show_alert=True)
-                    return
-            result = result.format(target=f"<b>{receiver}</b>")
-            text = f"{emoji} <b>{html.escape(sender)}</b> {result}"
-        async with lock:
-            mid = call.inline_message_id
-            if mid in completed:
-                await call.answer("Действие уже завершено.", show_alert=True)
-                return
             try:
-                await bot.edit_message_text(inline_message_id=mid, text=text,
-                                            parse_mode="HTML", reply_markup=None)
+                sender = (await bot.get_chat(sender_id)).full_name
+            except TelegramBadRequest:
+                await call.answer("Предложение устарело, отправьте его заново.", show_alert=True)
+                return
+            text = f"{emoji} <b>{html.escape(sender)}</b> " + result.format(target=f"<b>{receiver}</b>")
+        async with lock:
+            try:
+                await bot.edit_message_text(inline_message_id=call.inline_message_id,
+                                            text=text, parse_mode="HTML", reply_markup=None)
             except TelegramBadRequest:
                 await call.answer("Действие уже завершено или недоступно.", show_alert=True)
                 return
-            completed[mid] = True
-            if len(completed) > 10000:
-                completed.popitem(last=False)
         await call.answer()
