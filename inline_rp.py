@@ -139,6 +139,36 @@ def install_inline_rp(dp, bot):
     lock = asyncio.Lock()
     _init()
 
+    # Секретное сообщение обычным сообщением-ответом:
+    # @AminaGame текст (в ответ на сообщение получателя).
+    @dp.message(F.text)
+    async def secret_mention_reply(message):
+        text_value = (message.text or "").strip()
+        if not text_value.lower().startswith("@aminagame "):
+            return
+        replied = message.reply_to_message
+        if not replied or not replied.from_user or replied.from_user.is_bot:
+            return
+        if not message.from_user or message.from_user.is_bot:
+            return
+        body = text_value[len("@AminaGame"):].strip()
+        if not body or len(body) > 180:
+            await message.reply("Текст скрытого сообщения должен содержать 1–180 символов.")
+            return
+        recipient = replied.from_user
+        token = _save("secret", message.from_user, recipient.id, body)
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
+        ]])
+        text = (f"💌 <b>Скрытое сообщение</b>\\n\\nОт: {_mention(message.from_user.id, message.from_user.full_name, message.from_user.username)}"
+                f"\\nКому: {_mention(recipient.id, recipient.full_name, recipient.username)}")
+        try:
+            await message.delete()
+        except TelegramBadRequest:
+            await message.answer("⚠️ Не удалось удалить исходное сообщение. Дайте боту право удалять сообщения.")
+            return
+        await message.answer(text, parse_mode="HTML", reply_markup=keyboard)
+
     # В inline-запросе Telegram не передаёт автора сообщения, на которое отвечают.
     # Для реплая используется обычная команда в группе.
     @dp.message(Command("secret"))
@@ -173,6 +203,36 @@ def install_inline_rp(dp, bot):
         raw = query.query.strip()
         sender = query.from_user
         lower = raw.lower().replace("ё", "е")
+
+        # Новый формат: свободный текст + получатель последним аргументом.
+        # Примеры: "Привет! @username" или "Привет! 123456789".
+        suffix = raw.rsplit(maxsplit=1)
+        if len(suffix) == 2 and (suffix[-1].startswith("@") or (suffix[-1].isascii() and suffix[-1].isdigit())):
+            candidate = suffix[-1]
+            body = suffix[0].strip()
+            rp_names = {a[0].replace("ё", "е") for a in ACTIONS}
+            if body and lower not in rp_names:
+                recipient = _recipient(candidate)
+                if not recipient:
+                    await query.answer([_article("secret_not_found", "⚠️ Получатель не найден",
+                        "Проверьте @username или Telegram ID", "⚠️ Получатель не найден. Проверьте @username или Telegram ID.")],
+                        cache_time=0, is_personal=True)
+                    return
+                if len(body) > 180:
+                    await query.answer([_article("secret_too_long", "⚠️ Слишком длинное сообщение",
+                        "Максимум 180 символов", "⚠️ Скрытое сообщение должно содержать не более 180 символов.")],
+                        cache_time=0, is_personal=True)
+                    return
+                uid, name, username = recipient
+                token = _save("secret", sender, uid, body)
+                keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
+                ]])
+                text = (f"💌 <b>Скрытое сообщение</b>\\n\\nОт: {_mention(sender.id, sender.full_name, sender.username)}"
+                        f"\\nКому: {_mention(uid, name or str(uid), username)}")
+                await query.answer([_article(token, "💌 Отправить скрытое сообщение",
+                    "Текст увидят только вы и получатель", text, keyboard)], cache_time=0, is_personal=True)
+                return
         if lower == "секрет" or lower.startswith("секрет "):
             # Формат: секрет @username | текст
             parts = raw.split(maxsplit=1)
