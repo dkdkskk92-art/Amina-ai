@@ -4813,6 +4813,11 @@ async def cmd_version(message: Message):
     version = get_bot_info("version") or "1.07"
     changelog = get_bot_info("changelog") or "нет изменений"
     soon = get_bot_soon()
+    photo_id = get_bot_info("version_photo")
+    try:
+        saved_buttons = json.loads(get_bot_info("version_buttons") or "[]")
+    except (TypeError, ValueError):
+        saved_buttons = []
 
     text = (
         f"📌 <b>Версия — {version}</b>\n\n"
@@ -4822,7 +4827,24 @@ async def cmd_version(message: Message):
     if soon:
         text += f"\n\n━━━━━━━━━━━━━━━\n\n{soon}"
 
-    await message.answer(text, parse_mode="HTML")
+    keyboard_rows = []
+    for row in saved_buttons:
+        parsed_row = []
+        for item in row:
+            if isinstance(item, dict) and item.get("text") and item.get("url"):
+                parsed_row.append(InlineKeyboardButton(text=item["text"], url=item["url"]))
+        if parsed_row:
+            keyboard_rows.append(parsed_row)
+    markup = InlineKeyboardMarkup(inline_keyboard=keyboard_rows) if keyboard_rows else None
+
+    if photo_id:
+        if len(text) <= 1024:
+            await message.answer_photo(photo_id, caption=text, parse_mode="HTML", reply_markup=markup)
+        else:
+            await message.answer_photo(photo_id)
+            await message.answer(text, parse_mode="HTML", reply_markup=markup)
+    else:
+        await message.answer(text, parse_mode="HTML", reply_markup=markup)
 
 
 # =====================================
