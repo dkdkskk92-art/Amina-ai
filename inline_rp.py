@@ -169,8 +169,8 @@ def install_inline_rp(dp, bot):
                 keyboard = InlineKeyboardMarkup(inline_keyboard=[[
                     InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
                 ]])
-                text = (f"💌 <b>Скрытое сообщение</b>\\n\\nОт: {_mention(sender.id, sender.full_name, sender.username)}"
-                        f"\\nКому: {_mention(uid, name or str(uid), username)}")
+                text = (f"💌 <b>Скрытое сообщение</b>\n\nОт: {_mention(sender.id, sender.full_name, sender.username)}"
+                        f"\nКому: {_mention(uid, name or str(uid), username)}")
                 await query.answer([_article(token, "💌 Отправить скрытое сообщение",
                     "Текст увидят только вы и получатель", text, keyboard)], cache_time=0, is_personal=True)
                 return
