@@ -99,7 +99,7 @@ def _mention(uid, name, username=None):
 
 
 def _recipient(spec):
-    """@username или tg:ID среди зарегистрированных игроков."""
+    """@username или числовой Telegram ID среди зарегистрированных игроков."""
     spec = spec.strip()
     if spec.startswith("@"):
         conn = get_conn()
@@ -111,8 +111,8 @@ def _recipient(spec):
         finally:
             release_conn(conn)
         return row if row else None
-    if spec.lower().startswith("tg:"):
-        value = spec[3:]
+    if spec.isascii() and spec.isdigit():
+        value = spec
         if not value.isascii() or not value.isdigit() or len(value) > 16:
             return None
         conn = get_conn()
@@ -179,7 +179,7 @@ def install_inline_rp(dp, bot):
             rest = parts[1] if len(parts) == 2 else ""
             if "|" not in rest:
                 await query.answer([_article("secret_help", "💌 Скрытое сообщение",
-                    "секрет @ник | текст или секрет tg:ID | текст", "💌 Укажите получателя и текст: секрет @ник | текст")],
+                    "секрет @ник | текст или секрет 123456789 | текст", "💌 Укажите получателя и текст: секрет @ник | текст")],
                     cache_time=0, is_personal=True)
                 return
             spec, body = (s.strip() for s in rest.split("|", 1))
