@@ -4,6 +4,8 @@ from aiogram.filters import Command
 from aiogram.dispatcher.middlewares.base import BaseMiddleware
 from typing import Any, Awaitable, Callable, Dict
 import html
+import json
+import re
 import os
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -12560,23 +12562,28 @@ async def cmd_setver(message: Message):
         await message.answer("⛔ Команда только для владельца")
         return
 
-    # Keep Telegram formatting and custom-emoji entities from the submitted changelog.
-    # aiogram's html_text converts incoming entities (bold, italic, links,
-    # underline, spoiler, custom emoji, etc.) into safe HTML markup.
-    raw_text = message.text or ""
-    html_text = message.html_text or raw_text
+    # Команду можно отправить с фото или ответом на сообщение с фото.
+    source = message if message.photo else message.reply_to_message
+    photo_id = source.photo[-1].file_id if source and source.photo else None
+
+    raw_text = message.text or message.caption or ""
+    html_text = message.html_text or message.html_caption or raw_text
     lines = raw_text.split("\n", 1)
     html_lines = html_text.split("\n", 1)
     first_line = lines[0].strip()
-    body = html_lines[1].strip() if len(html_lines) > 1 else ""
+    body_raw = lines[1] if len(lines) > 1 else ""
+    body_html = html_lines[1] if len(html_lines) > 1 else ""
 
     parts = first_line.split(maxsplit=1)
     if len(parts) < 2:
         await message.answer(
             "❌ Формат:\n"
             "<code>/setver [версия]\n"
-            "[changelog]</code>\n\n"
-            "Разделить «что нового» и «скоро» можно через <code>=======</code>",
+            "[текст обновления]</code>\n\n"
+            "Фото можно прикрепить к команде или ответить командой на фото.\n"
+            "Кнопки добавляются в конце текста:\n"
+            "<code>{Текст кнопки | https://ссылка}</code>\n"
+            "Несколько кнопок в одном ряду разделяй символом <code>|</code>.",
             parse_mode="HTML"
         )
         return
@@ -12586,53 +12593,102 @@ async def cmd_setver(message: Message):
         await message.answer("❌ Версия слишком длинная (макс. 20 символов)")
         return
 
-    SEPARATOR = "======="
-    if SEPARATOR in body:
-        changelog, soon = body.split(SEPARATOR, 1)
-        changelog = changelog.strip()
-        soon = soon.strip()
-    else:
-        changelog = body.strip()
-        soon = None
+    # Читаем блоки кнопок только в конце сообщения.
+    button_rows = []
+    raw_body_lines = body_raw.splitlines()
+    html_body_lines = body_html.splitlines()
+    while raw_body_lines and not raw_body_lines[-1].strip():
+        raw_body_lines.pop()
+        if html_body_lines:
+            html_body_lines.pop()
 
-    if len(changelog) > 1000:
-        await message.answer("❌ Changelog слишком длинный (макс. 100)")
+    button_line_re = re.compile(r'^\s*\{[^{}]+\}(?:\s*\|\s*\{[^{}]+\})*\s*\|?\s*$')
+    while raw_body_lines and button_line_re.match(raw_body_lines[-1]):
+        line = raw_body_lines.pop()
+        if html_body_lines:
+            html_body_lines.pop()
+        row = []
+        for item in re.findall(r'\{([^{}]+)\}', line):
+            if "|" not in item:
+                await message.answer("❌ У кнопки должен быть формат: <code>{Текст | ссылка}</code>", parse_mode="HTML")
+                return
+            button_text, button_url = (part.strip() for part in item.split("|", 1))
+            parsed_url = urlparse(button_url)
+            if not button_text or len(button_text) > 64 or parsed_url.scheme not in ("http", "https", "tg") or not parsed_url.netloc:
+                await message.answer(
+                    f"❌ Некорректная кнопка: <code>{html.escape(item)}</code>\n"
+                    "Текст — до 64 символов, ссылка должна начинаться с https://, http:// или tg://.",
+                    parse_mode="HTML"
+                )
+                return
+            row.append(InlineKeyboardButton(text=button_text, url=button_url))
+        if row:
+            button_rows.insert(0, row)
+
+    body_raw = "\n".join(raw_body_lines).strip()
+    body_html = "\n".join(html_body_lines).strip()
+
+    SEPARATOR = "======="
+    if SEPARATOR in body_raw:
+        raw_changelog, raw_soon = body_raw.split(SEPARATOR, 1)
+        changelog = raw_changelog.strip()
+        soon = raw_soon.strip()
+        if SEPARATOR in body_html:
+            html_changelog, html_soon = body_html.split(SEPARATOR, 1)
+            changelog_html = html_changelog.strip()
+            soon_html = html_soon.strip()
+        else:
+            changelog_html, soon_html = changelog, soon
+    else:
+        changelog = body_raw.strip()
+        soon = None
+        changelog_html = body_html
+        soon_html = None
+
+    if len(changelog) > 850:
+        await message.answer("❌ Changelog слишком длинный (макс. 850 символов)")
         return
-    if soon and len(soon) > 800:
-        await message.answer("❌ Блок «Скоро» слишком длинный (макс. 800)")
+    if soon and len(soon) > 500:
+        await message.answer("❌ Блок «Скоро» слишком длинный (макс. 500)")
         return
 
     set_bot_info("version", version)
-    set_bot_info("changelog", changelog if changelog else "нет изменений")
-    if soon:
-        set_bot_soon(soon)
+    set_bot_info("changelog", changelog_html if changelog_html else "нет изменений")
+    set_bot_info("version_photo", photo_id or "")
+    set_bot_info("version_buttons", json.dumps(
+        [[{"text": button.text, "url": button.url} for button in row] for row in button_rows],
+        ensure_ascii=False
+    ))
+    if soon_html:
+        set_bot_soon(soon_html)
     else:
         clear_bot_soon()
 
     preview = (
         f"📌 <b>Версия — {version}</b>\n\n"
         f"<b>Что нового:</b>\n"
-        f"{changelog if changelog else 'нет изменений'}"
+        f"{changelog_html if changelog_html else 'нет изменений'}"
     )
-    if soon:
-        preview += f"\n\n━━━━━━━━━━━━━━━\n\n{soon}"
+    if soon_html:
+        preview += f"\n\n━━━━━━━━━━━━━━━\n\n{soon_html}"
 
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="📢 Отправить всем", callback_data="broadcast_yes"),
-            InlineKeyboardButton(text="❌ Не отправлять", callback_data="broadcast_no"),
-        ]
-    ])
+    confirm_kb = InlineKeyboardMarkup(inline_keyboard=button_rows + [[
+        InlineKeyboardButton(text="📢 Отправить всем", callback_data="broadcast_yes"),
+        InlineKeyboardButton(text="❌ Не отправлять", callback_data="broadcast_no"),
+    ]])
 
-    await message.answer(
+    prompt = (
         f"✅ <b>Версия обновлена!</b>\n\n"
-        f"<b>Превью:</b>\n\n"
-        f"{preview}\n\n"
+        f"<b>Превью:</b>\n\n{preview}\n\n"
         f"━━━━━━━━━━━━━━━\n\n"
-        f"📢 <b>Разослать уведомление всем юзерам?</b>",
-        parse_mode="HTML",
-        reply_markup=kb
+        f"📢 <b>Разослать уведомление всем юзерам?</b>"
     )
+    if photo_id:
+        await message.answer_photo(photo_id, caption=prompt[:1024], parse_mode="HTML", reply_markup=confirm_kb)
+        if len(prompt) > 1024:
+            await message.answer(prompt[1024:], parse_mode="HTML")
+    else:
+        await message.answer(prompt, parse_mode="HTML", reply_markup=confirm_kb)
 
 
 @dp.callback_query(lambda c: c.data in ("broadcast_yes", "broadcast_no"))
@@ -12641,9 +12697,7 @@ async def cb_broadcast(callback: CallbackQuery):
         await callback.answer("⛔ Только для главного владельца", show_alert=True)
         return
 
-    action = callback.data
-
-    if action == "broadcast_no":
+    if callback.data == "broadcast_no":
         try:
             await callback.message.edit_reply_markup(reply_markup=None)
         except Exception:
@@ -12660,10 +12714,25 @@ async def cb_broadcast(callback: CallbackQuery):
     version = get_bot_info("version") or "?"
     changelog = get_bot_info("changelog") or "нет изменений"
     soon = get_bot_soon()
+    photo_id = get_bot_info("version_photo")
+    try:
+        saved_buttons = json.loads(get_bot_info("version_buttons") or "[]")
+    except (TypeError, ValueError):
+        saved_buttons = []
 
     text = f"📌 <b>Бот обновлён до версии {version}!</b>\n\n<b>Что нового:</b>\n{changelog}"
     if soon:
         text += f"\n\n━━━━━━━━━━━━━━━\n\n{soon}"
+
+    keyboard_rows = []
+    for row in saved_buttons:
+        parsed_row = []
+        for item in row:
+            if isinstance(item, dict) and item.get("text") and item.get("url"):
+                parsed_row.append(InlineKeyboardButton(text=item["text"], url=item["url"]))
+        if parsed_row:
+            keyboard_rows.append(parsed_row)
+    markup = InlineKeyboardMarkup(inline_keyboard=keyboard_rows) if keyboard_rows else None
 
     user_ids = get_all_user_ids()
     if not user_ids:
@@ -12680,10 +12749,16 @@ async def cb_broadcast(callback: CallbackQuery):
 
     sent = 0
     failed = 0
-
     for uid in user_ids:
         try:
-            await bot.send_message(uid, text, parse_mode="HTML")
+            if photo_id:
+                if len(text) <= 1024:
+                    await bot.send_photo(uid, photo_id, caption=text, parse_mode="HTML", reply_markup=markup)
+                else:
+                    await bot.send_photo(uid, photo_id)
+                    await bot.send_message(uid, text, parse_mode="HTML", reply_markup=markup)
+            else:
+                await bot.send_message(uid, text, parse_mode="HTML", reply_markup=markup)
             sent += 1
         except Exception as e:
             failed += 1
