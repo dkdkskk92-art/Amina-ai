@@ -12705,10 +12705,11 @@ async def cmd_setver(message: Message):
         f"━━━━━━━━━━━━━━━\n\n"
         f"📢 <b>Разослать уведомление всем юзерам?</b>"
     )
-    if photo_id:
-        await message.answer_photo(photo_id, caption=prompt[:1024], parse_mode="HTML", reply_markup=confirm_kb)
-        if len(prompt) > 1024:
-            await message.answer(prompt[1024:], parse_mode="HTML")
+    if photo_id and len(prompt) <= 1024:
+        await message.answer_photo(photo_id, caption=prompt, parse_mode="HTML", reply_markup=confirm_kb)
+    elif photo_id:
+        await message.answer_photo(photo_id, caption="📷 Фото обновления")
+        await message.answer(prompt, parse_mode="HTML", reply_markup=confirm_kb)
     else:
         await message.answer(prompt, parse_mode="HTML", reply_markup=confirm_kb)
 
