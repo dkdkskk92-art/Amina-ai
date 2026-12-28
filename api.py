@@ -21,7 +21,7 @@ from database import (
     buy_vip, log_transaction, is_lucky_active, increment_stat, BOT_TREASURY_ID,
     get_case_cooldown, set_case_cooldown, claim_case_purchase, get_couple_info, wedding_case_get_cooldown,
     wedding_case_set_cooldown, wedding_case_claim_if_available, bank_get, is_hide_balance_active, get_nick,
-    get_conn, release_conn,
+    get_conn, release_conn, new_year_sale_active, discounted_price,
 )
 
 # =====================================
@@ -586,7 +586,7 @@ async def handle_open_case(request):
 
     if case_key not in CASES: return web.json_response({"error": "Кейс не найден"}, status=404)
     case_data = CASES[case_key]
-    price = case_data["price"]
+    price = discounted_price(case_data["price"]) if new_year_sale_active() else case_data["price"]
     is_wedding_case = case_data.get("is_wedding_case", False)
     is_vip = is_vip_active(user_id)
 
@@ -603,13 +603,15 @@ async def handle_open_case(request):
             except ValueError:
                 pass
         try:
+            sale_active = new_year_sale_active()
+            stars_price = discounted_price(25, minimum=1) if sale_active else 25
             invoice_link = await bot.create_invoice_link(
                 title="👑 Легендарный кейс",
-                description="Открытие легендарного кейса за 25 Telegram Stars",
-                payload=f"lcase_{user_id}_25",
+                description=f"Открытие легендарного кейса за {stars_price} Telegram Stars" + (" (скидка 30%)" if sale_active else ""),
+                payload=f"lcase_{user_id}_25_ny" if sale_active else f"lcase_{user_id}_25",
                 provider_token="",
                 currency="XTR",
-                prices=[LabeledPrice(label="Легендарный кейс", amount=25)],
+                prices=[LabeledPrice(label="Легендарный кейс", amount=stars_price)],
             )
             return web.json_response({
                 "success": True,
@@ -723,7 +725,8 @@ async def handle_buy_vip(request):
         weeks = int(data.get('weeks', 0))
     except: return web.json_response({"error": "Invalid data"}, status=400)
     if weeks not in (1, 2, 3): return web.json_response({"error": "Доступны пакеты VIP на 1, 2 или 3 недели"}, status=400)
-    ok, info = buy_vip(user_id, weeks)
+    sale_active = new_year_sale_active()
+    ok, info = buy_vip(user_id, weeks, discount_percent=30 if sale_active else 0)
     if not ok: return web.json_response({"error": info}, status=400)
     return web.json_response({"success": True, "new_balance": get_balance(user_id)})
 
@@ -733,13 +736,15 @@ async def handle_buy_vip_stars(request):
     if not user_data: return web.json_response({"error": "Auth error"}, status=403)
     user_id = user_data['id']
     try:
+        sale_active = new_year_sale_active()
+        stars_price = discounted_price(10, minimum=1) if sale_active else 10
         invoice_link = await bot.create_invoice_link(
             title="VIP на 7 дней",
-            description="Покупка VIP-статуса на 7 дней",
-            payload=f"buyvip_{user_id}_7",
+            description=f"Покупка VIP-статуса на 7 дней за {stars_price} ⭐" + (" (скидка 30%)" if sale_active else ""),
+            payload=f"buyvip_{user_id}_7_ny" if sale_active else f"buyvip_{user_id}_7",
             provider_token="",
             currency="XTR",
-            prices=[LabeledPrice(label="VIP", amount=10)]
+            prices=[LabeledPrice(label="VIP", amount=stars_price)]
         )
         return web.json_response({"success": True, "link": invoice_link})
     except Exception as e:
@@ -759,13 +764,15 @@ async def handle_buy_stars_link(request):
     if not package: return web.json_response({"error": "Пакет не найден"}, status=404)
     msg_amount = package[0]
     try:
+        sale_active = new_year_sale_active()
+        stars_price = discounted_price(stars, minimum=1) if sale_active else stars
         invoice_link = await bot.create_invoice_link(
             title=f"{msg_amount:,} msg",
-            description=f"Покупка {msg_amount:,} msg за {stars} ⭐",
-            payload=f"buymsg_{user_id}_{stars}",
+            description=f"Покупка {msg_amount:,} msg за {stars_price} ⭐" + (" (скидка 30%)" if sale_active else ""),
+            payload=f"buymsg_{user_id}_{stars}_ny" if sale_active else f"buymsg_{user_id}_{stars}",
             provider_token="",
             currency="XTR",
-            prices=[LabeledPrice(label="msg", amount=stars)]
+            prices=[LabeledPrice(label="msg", amount=stars_price)]
         )
         return web.json_response({"success": True, "link": invoice_link})
     except Exception as e:
@@ -836,24 +843,26 @@ async def handle_pet(request):
                 return web.json_response({"error": "Имя уже занято"}, status=400)
             first = pet[3].startswith("__pending_")
             if not first:
-                spent, _ = try_spend_balance(uid, PET_RENAME_PRICE)
+                rename_price = discounted_price(PET_RENAME_PRICE) if new_year_sale_active() else PET_RENAME_PRICE
+                spent, _ = try_spend_balance(uid, rename_price)
                 if not spent:
                     return web.json_response({"error": "Недостаточно msg"}, status=400)
             if not pet_rename(pid, name):
                 if not first:
-                    add_balance(uid, PET_RENAME_PRICE)
+                    add_balance(uid, rename_price)
                 return web.json_response({"error": "Не удалось изменить имя"}, status=400)
             if not first:
-                log_transaction(uid, uid, -PET_RENAME_PRICE, "pet_rename")
+                log_transaction(uid, uid, -rename_price, "pet_rename")
             pet = pet_get_active(uid) or pet
         elif action == "feed":
             status = pet_get_status(pid)
             if not status or not status["is_hungry"]:
                 return web.json_response({"error": "Питомец ещё сыт"}, status=400)
-            spent, _ = try_spend_balance(uid, PET_FEED_PRICE)
+            feed_price = discounted_price(PET_FEED_PRICE) if new_year_sale_active() else PET_FEED_PRICE
+            spent, _ = try_spend_balance(uid, feed_price)
             if not spent:
                 return web.json_response({"error": "Недостаточно msg"}, status=400)
-            log_transaction(uid, uid, -PET_FEED_PRICE, "pet_feed")
+            log_transaction(uid, uid, -feed_price, "pet_feed")
             pet_feed(pid)
         elif action in ("pet", "wash", "play"):
             last = pet_action_get_cooldown(pid, action)
@@ -875,10 +884,10 @@ async def handle_pet(request):
     status = pet_get_status(pid) or {}
     return web.json_response({"pet": {
         "type": kind, "name": name, "mood": mood,
-        "needs_name": name.startswith("__pending_"), "rename_price": PET_RENAME_PRICE,
+        "needs_name": name.startswith("__pending_"), "rename_price": discounted_price(PET_RENAME_PRICE) if new_year_sale_active() else PET_RENAME_PRICE,
         "level": xp // 100 + 1, "xp": xp % 100,
         "hungry": status.get("is_hungry", True),
-        "feed_price": PET_FEED_PRICE,
+        "feed_price": discounted_price(PET_FEED_PRICE) if new_year_sale_active() else PET_FEED_PRICE,
         "model": "/pet-models/animal_" + kind + ".glb" if kind in PET_TYPES else None,
     }, "balance": get_balance(uid)})
 
