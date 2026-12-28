@@ -414,6 +414,7 @@
         </div>
     </div>
     <div id="screen-games" class="app-container" style="display: none;">
+        <div id="newyear-games-banner"></div>
         <div class="card" style="text-align: center; margin-top: 10px;"><h2 style="margin-top:0;">🎁 Кейсы</h2></div>
         <div id="cases-list"></div>
         <div class="card" style="text-align: center; margin-top: 10px;">
@@ -434,6 +435,7 @@
     </div>
     
     <div id="screen-shop" class="app-container" style="display: none;">
+        <div id="newyear-shop-banner"></div>
         <div class="card" style="text-align: center;"><h2 style="margin-top:0;">👑 VIP Подписка</h2></div>
         <div id="vip-list"></div>
         <div class="card"><h2 style="margin-top:0; text-align:center;">⭐ Покупка msg</h2><div id="stars-list"></div></div>
@@ -803,12 +805,29 @@
             } catch(e) { container.innerHTML = '<div style="color:#FF6B6B; text-align:center; padding:20px;">Ошибка загрузки топа. Проверьте API.</div>'; }
         }
 
+        const NEW_YEAR_SALE_START = Date.parse('2026-12-27T17:00:00Z');
+        const NEW_YEAR_SALE_END = Date.parse('2027-01-03T17:00:00Z');
+        function isNewYearSaleActive() { const now = Date.now(); return now >= NEW_YEAR_SALE_START && now < NEW_YEAR_SALE_END; }
+        function salePrice(amount) { return Math.max(1, Math.floor((amount * 70 + 50) / 100)); }
+        function salePriceMarkup(amount, suffix) {
+            if (!isNewYearSaleActive()) return '<p>' + amount.toLocaleString() + ' ' + suffix + '</p>';
+            return '<p><s style="opacity:.58;">' + amount.toLocaleString() + ' ' + suffix + '</s> <b style="color:#168bd2;">' + salePrice(amount).toLocaleString() + ' ' + suffix + '</b></p><small style="color:#168bd2;font-weight:800;">🎄 −30%</small>';
+        }
+        function renderNewYearBanners() {
+            const banner = '<div class="card" style="text-align:center;border:1px solid rgba(120,205,255,.8);background:linear-gradient(135deg,rgba(190,230,255,.32),rgba(70,150,220,.16));"><h3 style="margin:0 0 6px;">🎄 Новогодняя распродажа</h3><div style="font-size:22px;font-weight:900;color:#168bd2;">−30% на покупки</div><p style="margin:6px 0 0;">За msg и Telegram Stars · до 4 января</p></div>';
+            const active = isNewYearSaleActive();
+            const shopBanner = document.getElementById('newyear-shop-banner');
+            const gamesBanner = document.getElementById('newyear-games-banner');
+            if (shopBanner) shopBanner.innerHTML = active ? banner : '';
+            if (gamesBanner) gamesBanner.innerHTML = active ? banner : '';
+        }
         function renderShop() {
+            renderNewYearBanners();
             document.getElementById('vip-list').innerHTML = `
                 <div class="card">
-                    <div class="item-card"><div class="item-info"><h4>1 неделя</h4><p>4 000 msg</p></div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="buyVip(1)">Купить</button></div>
-                    <div class="item-card"><div class="item-info"><h4>2 недели</h4><p>8 000 msg</p></div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="buyVip(2)">Купить</button></div>
-                    <div class="item-card"><div class="item-info"><h4>3 недели</h4><p>12 000 msg</p></div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="buyVip(3)">Купить</button></div>
+                    <div class="item-card"><div class="item-info"><h4>1 неделя</h4>${salePriceMarkup(4000, 'msg')}</div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="buyVip(1)">Купить</button></div>
+                    <div class="item-card"><div class="item-info"><h4>2 недели</h4>${salePriceMarkup(8000, 'msg')}</div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="buyVip(2)">Купить</button></div>
+                    <div class="item-card"><div class="item-info"><h4>3 недели</h4>${salePriceMarkup(12000, 'msg')}</div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="buyVip(3)">Купить</button></div>
                 </div>
             `;
             const cases = [
@@ -818,7 +837,7 @@
                 {id: "petrarecase", name: "🐾 Редкий кейс питомца", price: 15000},
             ];
             let casesHtml = '<div class="card">';
-            cases.forEach(c => { const priceLabel = c.stars ? c.price + ' ⭐ Telegram Stars' : (c.price > 0 ? c.price.toLocaleString() + ' msg' : 'Бесплатно'); const buttonLabel = c.stars ? 'Купить' : 'Открыть'; casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4><p>${priceLabel}</p></div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">${buttonLabel}</button></div>`; });
+            cases.forEach(c => { const priceLabel = c.price > 0 ? salePriceMarkup(c.price, c.stars ? '⭐ Telegram Stars' : 'msg') : '<p>Бесплатно</p>'; const buttonLabel = c.stars ? 'Купить' : 'Открыть'; casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4>${priceLabel}</div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">${buttonLabel}</button></div>`; });
             casesHtml += '</div>';
             document.getElementById('cases-list').innerHTML = casesHtml;
 
@@ -835,7 +854,7 @@
             let starsHtml = '';
             starsPkgs.forEach(p => {
                 const bonusLabel = p.bonus ? `<p>🎁 Бонус +${p.bonus}%</p>` : '';
-                starsHtml += `<div class="item-card" onclick="buyStars(${p.stars})"><div class="item-info"><h4>${p.msg} msg</h4>${bonusLabel}</div><div style="font-weight: 800; color: #e6a817;">${p.stars} ⭐</div></div>`;
+                starsHtml += `<div class="item-card" onclick="buyStars(${p.stars})"><div class="item-info"><h4>${p.msg} msg</h4>${bonusLabel}</div><div style="font-weight: 800; color: #e6a817;">${salePriceMarkup(p.stars, '⭐')}</div></div>`;
             });
             document.getElementById('stars-list').innerHTML = starsHtml;
         }
@@ -936,7 +955,7 @@
             if (caseId === 'lcase') {
                 title.innerText = '👑 Легендарный кейс';
                 body.innerHTML = '⭐';
-                desc.innerText = 'Открытие стоит 25 Telegram Stars. После подтверждения оплаты кейс откроется автоматически.';
+                desc.innerText = isNewYearSaleActive() ? 'Новогодняя цена: 18 Telegram Stars вместо 25 (скидка 30%). После подтверждения оплаты кейс откроется автоматически.' : 'Открытие стоит 25 Telegram Stars. После подтверждения оплаты кейс откроется автоматически.';
                 btn.style.display = 'block';
                 try {
                     const res = await fetch(`${API_URL}/api/open_case`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData, 'Content-Type': 'application/json' }, body: JSON.stringify({ case_key: caseId }) });
