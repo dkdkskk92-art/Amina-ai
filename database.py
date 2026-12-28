@@ -1061,12 +1061,12 @@ def transfer_msg(from_id: int, to_id: int, amount: int) -> tuple:
 #  🔧 FIX: АТОМАРНАЯ ПОКУПКА VIP
 # =====================================
 
-def buy_vip(user_id: int, weeks: int) -> tuple:
-    """Покупка VIP. 1 неделя = 1000 msg. Атомарная."""
+def buy_vip(user_id: int, weeks: int, discount_percent: int = 0) -> tuple:
+    """Покупка VIP за msg. Списание атомарное; скидка опциональна."""
     if weeks <= 0:
         return False, "Количество недель должно быть положительным"
 
-    cost = weeks * 4000
+    cost = discounted_price(weeks * 4000, discount_percent) if discount_percent else weeks * 4000
 
     conn = get_conn()
     cur = conn.cursor()
