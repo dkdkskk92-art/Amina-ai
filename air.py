@@ -6165,6 +6165,10 @@ async def cb_prof_noop(callback: CallbackQuery):
 # =====================================
 ACH_PER_PAGE = 5
 
+# Для достижений пока используются обычные Unicode-эмодзи.
+# Пустой словарь позволяет безопасно добавлять premium emoji ID позже.
+ACH_PREMIUM = {}
+
 def _get_achievement_value_safe(user_id: int, field: str) -> int:
     try:
         if field == "msg_count":
