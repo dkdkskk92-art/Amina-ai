@@ -83,6 +83,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     get_daily_streak, set_daily_streak, claim_daily_wheel, is_account_deleted,
     get_account_deletion_until,
     get_top, get_top_bank, get_user_rank, get_history,
+    new_year_sale_active, discounted_price,
     calc_level, get_user_level,
     add_ban, get_active_ban, remove_ban, list_bans,
     bank_get, bank_put, bank_take, bank_ensure,
@@ -5496,25 +5497,33 @@ async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
     """Проверяем счёт до списания Stars."""
     try:
         parts = (pre_checkout_query.invoice_payload or '').split('_')
-        if pre_checkout_query.currency != 'XTR' or len(parts) != 3:
+        if pre_checkout_query.currency != 'XTR' or len(parts) not in (3, 4):
             raise ValueError('invalid currency or payload')
-        action, raw_user_id, raw_value = parts
+        action, raw_user_id, raw_value = parts[:3]
+        is_sale_invoice = len(parts) == 4 and parts[3] == 'ny'
+        if len(parts) == 4 and not is_sale_invoice:
+            raise ValueError('unknown invoice marker')
+        if is_sale_invoice and not new_year_sale_active():
+            raise ValueError('New Year sale has ended')
         owner_id = int(raw_user_id)
         value = int(raw_value)
         if owner_id != pre_checkout_query.from_user.id or value <= 0:
             raise ValueError('invoice owner/value mismatch')
         if action == 'buymsg':
             package = get_package_by_stars(value)
-            if package is None or pre_checkout_query.total_amount != value:
+            expected_amount = discounted_price(value, minimum=1) if is_sale_invoice else value
+            if package is None or pre_checkout_query.total_amount != expected_amount:
                 raise ValueError('unknown package or wrong amount')
         elif action == 'lcase':
-            if value != 25 or pre_checkout_query.total_amount != 25:
+            expected_amount = discounted_price(25, minimum=1) if is_sale_invoice else 25
+            if value != 25 or pre_checkout_query.total_amount != expected_amount:
                 raise ValueError('wrong legendary case amount')
             cooldown_seconds = 0 if is_vip_active(owner_id) else 60 * 60
             if not claim_case_cooldown_if_available(owner_id, 'lcase', cooldown_seconds):
                 raise ValueError('legendary case cooldown is active')
         elif action == 'buyvip':
-            if value != 7 or pre_checkout_query.total_amount != 10:
+            expected_amount = discounted_price(10, minimum=1) if is_sale_invoice else 10
+            if value != 7 or pre_checkout_query.total_amount != expected_amount:
                 raise ValueError('wrong VIP invoice amount or duration')
         else:
             raise ValueError('unsupported Stars invoice action')
@@ -5537,20 +5546,27 @@ async def successful_payment_handler(message: Message):
     print(f'[PAYMENT] Successful payment: user={user.id}, stars={payment.total_amount}, charge={charge_id}, payload={payload}')
     try:
         parts = payload.split('_')
-        if payment.currency != 'XTR' or len(parts) != 3:
+        if payment.currency != 'XTR' or len(parts) not in (3, 4):
             raise ValueError('invalid currency or payload')
-        action, raw_user_id, raw_value = parts
+        action, raw_user_id, raw_value = parts[:3]
+        is_sale_invoice = len(parts) == 4 and parts[3] == 'ny'
+        if len(parts) == 4 and not is_sale_invoice:
+            raise ValueError('unknown invoice marker')
+        if is_sale_invoice and not new_year_sale_active():
+            raise ValueError('New Year sale has ended')
         payload_user_id = int(raw_user_id)
         value = int(raw_value)
         if payload_user_id != user.id or value <= 0:
             raise ValueError('invoice owner/value mismatch')
         if action == 'buymsg':
             package = get_package_by_stars(value)
-            if package is None or payment.total_amount != value:
+            expected_amount = discounted_price(value, minimum=1) if is_sale_invoice else value
+            if package is None or payment.total_amount != expected_amount:
                 raise ValueError('unknown package or wrong amount')
             reward_type, reward_value = 'msg', int(package[0])
         elif action == 'lcase':
-            if value != 25 or payment.total_amount != 25:
+            expected_amount = discounted_price(25, minimum=1) if is_sale_invoice else 25
+            if value != 25 or payment.total_amount != expected_amount:
                 raise ValueError('wrong legendary case amount')
             # Оплаченный ранее счёт не теряем: выдаём покупку, а кулдаун фиксируем атомарно.
             kind, prize_amount, vip_days = _roll_case_item(CASES['lcase'])
@@ -5559,7 +5575,8 @@ async def successful_payment_handler(message: Message):
             else:
                 reward_type, reward_value = 'lcase_msg', int(prize_amount)
         elif action == 'buyvip':
-            if value != 7 or payment.total_amount != 10:
+            expected_amount = discounted_price(10, minimum=1) if is_sale_invoice else 10
+            if value != 7 or payment.total_amount != expected_amount:
                 raise ValueError('wrong VIP invoice amount or duration')
             reward_type, reward_value = 'vip', int(value)
         else:
