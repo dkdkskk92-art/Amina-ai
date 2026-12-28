@@ -1,8 +1,32 @@
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import os
 import re
 import sqlite3
+
+# Новогодняя акция: 28.12.2026 00:00 — 04.01.2027 00:00 по Красноярску.
+NEW_YEAR_TZ = ZoneInfo("Asia/Krasnoyarsk")
+NEW_YEAR_SALE_START = datetime(2026, 12, 28, 0, 0, tzinfo=NEW_YEAR_TZ)
+NEW_YEAR_SALE_END = datetime(2027, 1, 4, 0, 0, tzinfo=NEW_YEAR_TZ)
+NEW_YEAR_DISCOUNT_PERCENT = 30
+
+
+def new_year_sale_active(now=None) -> bool:
+    now = now or datetime.now(NEW_YEAR_TZ)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=NEW_YEAR_TZ)
+    else:
+        now = now.astimezone(NEW_YEAR_TZ)
+    return NEW_YEAR_SALE_START <= now < NEW_YEAR_SALE_END
+
+
+def discounted_price(amount: int, percent: int = NEW_YEAR_DISCOUNT_PERCENT, minimum: int = 0) -> int:
+    """Округляет скидочную цену до целого по правилу half-up."""
+    amount = max(0, int(amount))
+    percent = max(0, min(100, int(percent)))
+    return max(minimum, (amount * (100 - percent) + 50) // 100)
+
 
 # Единая файловая SQLite-база для бота и мини-приложения.
 DB_PATH = os.path.abspath(os.getenv("DB_PATH", "/app/data/game.sqlite3"))
