@@ -479,7 +479,7 @@
         <div class="card">
             <div class="theme-switch-container">
                 <h4><span class="material-icon" aria-hidden="true">palette</span> Тема оформления</h4>
-                <button class="theme-btn" id="theme-btn-settings" onclick="toggleThemeSettings()">🌙 Тёмная</button>
+                <button class="theme-btn" id="theme-btn-settings" onclick="toggleThemeSettings()"><span class="material-icon" aria-hidden="true">dark_mode</span> Тёмная</button>
             </div>
             <button class="btn" style="margin-top:14px;" onclick="openRules()"><span class="material-icon" aria-hidden="true">menu_book</span> Правила бота и группы</button>
         </div>
@@ -716,7 +716,7 @@
             const initial = escapeHtml((data.name || 'Игрок').charAt(0).toUpperCase());
             let avatarContent = data.avatar_url ? `<img src="${escapeHtml(data.avatar_url)}">` : `<span>${initial}</span>`;
             let avatarClass = data.vip ? 'avatar vip-glow' : 'avatar';
-            let vipLine = data.vip ? `<div class="status-badge" style="background:#FFD700; color:#000;">👑 VIP: ${data.vip_days} дн.</div>` : '';
+            let vipLine = data.vip ? `<div class="status-badge" style="background:#FFD700; color:#000;"><span class="material-icon" aria-hidden="true">workspace_premium</span> VIP: ${data.vip_days} дн.</div>` : '';
             
             let idLine = `<div class="status-badge">ID: ${data.custom_id}</div>`;
             
@@ -725,9 +725,9 @@
                 const d = new Date(data.registered_at);
                 regDate = d.toLocaleDateString('ru-RU');
             }
-            let regLine = `<div style="font-size:12px; color:var(--text-muted); margin-top:2px;">📅 Регистрация: ${regDate}</div>`;
+            let regLine = `<div style="font-size:12px; color:var(--text-muted); margin-top:2px;"><span class="material-icon" aria-hidden="true">event</span> Регистрация: ${regDate}</div>`;
 
-            let marriageHtml = data.spouse ? `<div class="status-badge" style="margin-top:4px;">💍 В браке с ${escapeHtml(data.spouse)}</div>` : `<div class="status-badge" style="margin-top:4px;">💔 Свободен(на)</div>`;
+            let marriageHtml = data.spouse ? `<div class="status-badge" style="margin-top:4px;"><span class="material-icon" aria-hidden="true">favorite</span> В браке с ${escapeHtml(data.spouse)}</div>` : `<div class="status-badge" style="margin-top:4px;"><span class="material-icon" aria-hidden="true">heart_broken</span> Свободен(на)</div>`;
 
             let wheelHtml = '';
             if (data.daily_available) {
@@ -745,7 +745,7 @@
                 const percent = ((24 - data.daily_hours_left) / 24) * 100;
                 wheelHtml = `
                     <div class="card" style="text-align: center;">
-                        <div style="font-weight: 800;">🎁 Следующее колесо через ${data.daily_hours_left} ч.</div>
+                        <div style="font-weight: 800;"><span class="material-icon" aria-hidden="true">redeem</span> Следующее колесо через ${data.daily_hours_left} ч.</div>
                         <div class="progress-bar-bg"><div class="progress-bar-fill" style="width: ${percent}%"></div></div>
                     </div>
                 `;
@@ -764,13 +764,13 @@
                     </div>
                 </div>
                 <div class="card"><div class="finance-grid">
-                    <div class="finance-item"><div class="finance-label">👛 Кошелек</div><div class="finance-value">${data.balance.toLocaleString()}</div></div>
-                    <div class="finance-item"><div class="finance-label">🏦 Банк</div><div class="finance-value">${data.bank_balance.toLocaleString()}</div></div>
+                    <div class="finance-item"><div class="finance-label"><span class="material-icon" aria-hidden="true">account_balance_wallet</span> Кошелек</div><div class="finance-value">${data.balance.toLocaleString()}</div></div>
+                    <div class="finance-item"><div class="finance-label"><span class="material-icon" aria-hidden="true">account_balance</span> Банк</div><div class="finance-value">${data.bank_balance.toLocaleString()}</div></div>
                 </div></div>
                 <div class="card stats-row">
-                    <div class="stat-item"><div class="stat-value">#${data.rank}</div><div class="stat-label">🏆 Топ</div></div>
-                    <div class="stat-item"><div class="stat-value">${data.rep}</div><div class="stat-label">⭐ Реп</div></div>
-                    <div class="stat-item"><div class="stat-value">${data.streak}/7</div><div class="stat-label">🔥 Стрик</div></div>
+                    <div class="stat-item"><div class="stat-value">#${data.rank}</div><div class="stat-label"><span class="material-icon" aria-hidden="true">emoji_events</span> Топ</div></div>
+                    <div class="stat-item"><div class="stat-value">${data.rep}</div><div class="stat-label"><span class="material-icon" aria-hidden="true">star</span> Реп</div></div>
+                    <div class="stat-item"><div class="stat-value">${data.streak}/7</div><div class="stat-label"><span class="material-icon" aria-hidden="true">local_fire_department</span> Стрик</div></div>
                 </div>
                 ${wheelHtml}
             `;
@@ -841,10 +841,10 @@
         function salePrice(amount) { return Math.max(1, Math.floor((amount * 70 + 50) / 100)); }
         function salePriceMarkup(amount, suffix) {
             if (!isNewYearSaleActive()) return '<p>' + amount.toLocaleString() + ' ' + suffix + '</p>';
-            return '<p><s style="opacity:.58;">' + amount.toLocaleString() + ' ' + suffix + '</s> <b style="color:#168bd2;">' + salePrice(amount).toLocaleString() + ' ' + suffix + '</b></p><small style="color:#168bd2;font-weight:800;">🎄 −30%</small>';
+            return '<p><s style="opacity:.58;">' + amount.toLocaleString() + ' ' + suffix + '</s> <b style="color:#168bd2;">' + salePrice(amount).toLocaleString() + ' ' + suffix + '</b></p><small style="color:#168bd2;font-weight:800;"><span class="material-icon" aria-hidden="true">sell</span> −30%</small>';
         }
         function renderNewYearBanners() {
-            const banner = '<div class="card" style="text-align:center;border:1px solid rgba(120,205,255,.8);background:linear-gradient(135deg,rgba(190,230,255,.32),rgba(70,150,220,.16));"><h3 style="margin:0 0 6px;">🎄 Новогодняя распродажа</h3><div style="font-size:22px;font-weight:900;color:#168bd2;">−30% на покупки</div><p style="margin:6px 0 0;">За msg и Telegram Stars · до 4 января</p></div>';
+            const banner = '<div class="card" style="text-align:center;border:1px solid rgba(120,205,255,.8);background:linear-gradient(135deg,rgba(190,230,255,.32),rgba(70,150,220,.16));"><h3 style="margin:0 0 6px;"><span class="material-icon" aria-hidden="true">celebration</span> Новогодняя распродажа</h3><div style="font-size:22px;font-weight:900;color:#168bd2;">−30% на покупки</div><p style="margin:6px 0 0;">За msg и Telegram Stars · до 4 января</p></div>';
             const active = isNewYearSaleActive();
             const shopBanner = document.getElementById('newyear-shop-banner');
             const gamesBanner = document.getElementById('newyear-games-banner');
@@ -861,10 +861,10 @@
                 </div>
             `;
             const cases = [
-                {id: "case", name: "🎁 Обычный", price: 950}, {id: "rarecase", name: "💎 Редкий", price: 4500},
-                {id: "lcase", name: "👑 Легендарный", price: 25, stars: true},
-                {id: "petcase", name: "🐾 Обычный кейс питомца", price: 5000},
-                {id: "petrarecase", name: "🐾 Редкий кейс питомца", price: 15000},
+                {id: "case", name: "<span class='material-icon' aria-hidden='true'>redeem</span> Обычный", price: 950}, {id: "rarecase", name: "<span class='material-icon' aria-hidden='true'>diamond</span> Редкий", price: 4500},
+                {id: "lcase", name: "<span class='material-icon' aria-hidden='true'>workspace_premium</span> Легендарный", price: 25, stars: true},
+                {id: "petcase", name: "<span class='material-icon' aria-hidden='true'>pets</span> Обычный кейс питомца", price: 5000},
+                {id: "petrarecase", name: "<span class='material-icon' aria-hidden='true'>pets</span> Редкий кейс питомца", price: 15000},
             ];
             let casesHtml = '<div class="card">';
             cases.forEach(c => { const priceLabel = c.price > 0 ? salePriceMarkup(c.price, c.stars ? '⭐ Telegram Stars' : 'msg') : '<p>Бесплатно</p>'; const buttonLabel = c.stars ? 'Купить' : 'Открыть'; casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4>${priceLabel}</div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">${buttonLabel}</button></div>`; });
@@ -883,7 +883,7 @@
             ];
             let starsHtml = '';
             starsPkgs.forEach(p => {
-                const bonusLabel = p.bonus ? `<p>🎁 Бонус +${p.bonus}%</p>` : '';
+                const bonusLabel = p.bonus ? `<p><span class="material-icon" aria-hidden="true">redeem</span> Бонус +${p.bonus}%</p>` : '';
                 starsHtml += `<div class="item-card" onclick="buyStars(${p.stars})"><div class="item-info"><h4>${p.msg} msg</h4>${bonusLabel}</div><div style="font-weight: 800; color: #e6a817;">${salePriceMarkup(p.stars, '⭐')}</div></div>`;
             });
             document.getElementById('stars-list').innerHTML = starsHtml;
@@ -1180,7 +1180,7 @@
                     <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('feed')">🍽️ Кормить — ${p.feed_price} msg</button>
                     <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('pet')">🤚 Погладить</button>
                     <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('wash')">🛁 Помыть</button>
-                    <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('play')">🎮 Играть</button>
+                    <button class="btn" style="margin:0;min-height:44px;" onclick="loadPet('play')"><span class="material-icon" aria-hidden="true">sports_esports</span> Играть</button>
                     </div>
                     <p>Баланс: ${data.balance} msg</p>`;
                 info.querySelector('#pet-name').textContent = p.needs_name ? 'Питомец без имени' : p.name;
