@@ -7,6 +7,9 @@
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <script type="module" src="https://unpkg.com/@google/model-viewer@4.1.0/dist/model-viewer.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..700,0..1,-50..200" rel="stylesheet">
     <style>
         :root {
             /* Новогодняя тема «Морозное утро» */
@@ -277,6 +280,33 @@
         .theme-btn { background: var(--card-bg); border: 1px solid var(--card-border); padding: 10px 20px; border-radius: 12px; font-weight: 800; font-size: 16px; color: var(--text-main); cursor: pointer; transition: transform 0.2s; }
         .theme-btn:active { transform: scale(0.95); }
 
+
+        /* Google Material Symbols — единый набор иконок интерфейса */
+        .material-icon {
+            font-family: 'Material Symbols Outlined';
+            font-weight: 400;
+            font-style: normal;
+            font-size: 24px;
+            line-height: 1;
+            letter-spacing: normal;
+            text-transform: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            white-space: nowrap;
+            word-wrap: normal;
+            direction: ltr;
+            -webkit-font-feature-settings: 'liga';
+            font-feature-settings: 'liga';
+            -webkit-font-smoothing: antialiased;
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            vertical-align: middle;
+            flex: 0 0 auto;
+        }
+        .nav-btn .material-icon { font-size: 27px; }
+        h2 .material-icon, h3 .material-icon, .item-info h4 .material-icon { margin-right: 5px; }
+        .btn .material-icon { font-size: 20px; margin-right: 5px; }
+
         /* Новогодние ледяные карточки: декоративные слои не влияют на содержимое */
         .card,
         .item-card,
@@ -408,17 +438,17 @@
     
     <div id="screen-pet" class="app-container" style="display:none;">
         <div class="card" style="text-align:center;">
-            <h2>🐾 Питомец</h2>
+            <h2><span class="material-icon" aria-hidden="true">pets</span> Питомец</h2>
             <div id="pet-view"></div>
             <p id="pet-notice" role="status"></p>
         </div>
     </div>
     <div id="screen-games" class="app-container" style="display: none;">
         <div id="newyear-games-banner"></div>
-        <div class="card" style="text-align: center; margin-top: 10px;"><h2 style="margin-top:0;">🎁 Кейсы</h2></div>
+        <div class="card" style="text-align: center; margin-top: 10px;"><h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">redeem</span> Кейсы</h2></div>
         <div id="cases-list"></div>
         <div class="card" style="text-align: center; margin-top: 10px;">
-            <h2 style="margin-top:0;">🎰 Казино</h2>
+            <h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">casino</span> Казино</h2>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; justify-content: center;">
                 <button class="btn casino-btn" onclick="playCasino(1000, this)" style="width: 30%; padding: 10px; font-size: 14px;">1 000</button>
                 <button class="btn casino-btn" onclick="playCasino(5000, this)" style="width: 30%; padding: 10px; font-size: 14px;">5 000</button>
@@ -430,33 +460,33 @@
     </div>
     
     <div id="screen-top" class="app-container" style="display: none;">
-        <div class="card" style="text-align: center;"><h2 style="margin-top:0;">🏆 Топ богачей</h2></div>
+        <div class="card" style="text-align: center;"><h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">emoji_events</span> Топ богачей</h2></div>
         <div id="top-list" class="card"></div>
     </div>
     
     <div id="screen-shop" class="app-container" style="display: none;">
         <div id="newyear-shop-banner"></div>
-        <div class="card" style="text-align: center;"><h2 style="margin-top:0;">👑 VIP Подписка</h2></div>
+        <div class="card" style="text-align: center;"><h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">workspace_premium</span> VIP Подписка</h2></div>
         <div id="vip-list"></div>
-        <div class="card"><h2 style="margin-top:0; text-align:center;">⭐ Покупка msg</h2><div id="stars-list"></div></div>
+        <div class="card"><h2 style="margin-top:0; text-align:center;"><span class="material-icon" aria-hidden="true">payments</span> Покупка msg</h2><div id="stars-list"></div></div>
     </div>
 
     <div id="screen-settings" class="app-container" style="display: none;">
         <div class="card" style="text-align: center;">
-            <h2 style="margin-top:0;">⚙️ Настройки</h2>
+            <h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">settings</span> Настройки</h2>
             <p style="color:var(--text-muted); font-size:14px; margin-bottom: 0;">Управление интерфейсом</p>
         </div>
         <div class="card">
             <div class="theme-switch-container">
-                <h4>🎨 Тема оформления</h4>
+                <h4><span class="material-icon" aria-hidden="true">palette</span> Тема оформления</h4>
                 <button class="theme-btn" id="theme-btn-settings" onclick="toggleThemeSettings()">🌙 Тёмная</button>
             </div>
-            <button class="btn" style="margin-top:14px;" onclick="openRules()">📜 Правила бота и группы</button>
+            <button class="btn" style="margin-top:14px;" onclick="openRules()"><span class="material-icon" aria-hidden="true">menu_book</span> Правила бота и группы</button>
         </div>
         <div class="card">
-            <h3 style="margin-top:0;">🔗 Полезные ссылки</h3>
-            <a href="https://t.me/updatesAmina" target="_blank" class="item-card"><div class="item-info"><h4>📢 Канал обновлений</h4></div></a>
-            <a href="https://t.me/FavoritesChat" target="_blank" class="item-card"><div class="item-info"><h4>💬 Группа «Избранные»</h4></div></a>
+            <h3 style="margin-top:0;"><span class="material-icon" aria-hidden="true">link</span> Полезные ссылки</h3>
+            <a href="https://t.me/updatesAmina" target="_blank" class="item-card"><div class="item-info"><h4><span class="material-icon" aria-hidden="true">campaign</span> Канал обновлений</h4></div></a>
+            <a href="https://t.me/FavoritesChat" target="_blank" class="item-card"><div class="item-info"><h4><span class="material-icon" aria-hidden="true">groups</span> Группа «Избранные»</h4></div></a>
         </div>
         <div class="card" style="text-align: center; padding: 20px;">
             <p style="color:var(--text-muted); font-size:13px; margin: 0;">Версия приложения: 1.2.3</p>
@@ -465,12 +495,12 @@
 
     <div id="screen-rules" class="app-container" style="display: none;">
         <div class="card" style="text-align:center;">
-            <button class="btn" style="margin-bottom:12px;" onclick="closeRules()">← Назад</button>
-            <h2 style="margin:0;">📜 Правила</h2>
+            <button class="btn" style="margin-bottom:12px;" onclick="closeRules()"><span class="material-icon" aria-hidden="true">arrow_back</span> Назад</button>
+            <h2 style="margin:0;"><span class="material-icon" aria-hidden="true">gavel</span> Правила</h2>
             <p style="color:var(--text-muted);font-size:13px;">Правила бота и группы</p>
             <div class="rules-tabs" role="group" aria-label="Выбор правил">
-                <button class="theme-btn rules-tab active" id="tab-bot" onclick="switchRules('bot')">🤖 Правила бота «Амина»</button>
-                <button class="theme-btn rules-tab" id="tab-group" onclick="switchRules('group')">💬 Правила группы «Избранные»</button>
+                <button class="theme-btn rules-tab active" id="tab-bot" onclick="switchRules('bot')"><span class="material-icon" aria-hidden="true">smart_toy</span> Правила бота «Амина»</button>
+                <button class="theme-btn rules-tab" id="tab-group" onclick="switchRules('group')"><span class="material-icon" aria-hidden="true">forum</span> Правила группы «Избранные»</button>
             </div>
         </div>
         <div class="card" id="rules-list"></div>
@@ -481,12 +511,12 @@
     </div>
 
     <div class="bottom-nav">
-        <button class="nav-btn active" id="nav-profile" onclick="switchTab('profile', this)"><span class="icon">👤</span> Профиль</button>
-        <button class="nav-btn" id="nav-pet" onclick="switchTab('pet', this)"><span class="icon">🐾</span> Питомец</button>
-        <button class="nav-btn" id="nav-games" onclick="switchTab('games', this)"><span class="icon">🎮</span> Игры</button>
-        <button class="nav-btn" id="nav-top" onclick="switchTab('top', this)"><span class="icon">🏆</span> Топ</button>
-        <button class="nav-btn" id="nav-shop" onclick="switchTab('shop', this)"><span class="icon">🛒</span> Магазин</button>
-        <button class="nav-btn" id="nav-settings" onclick="switchTab('settings', this)"><span class="icon">⚙️</span> Настройки</button>
+        <button class="nav-btn active" id="nav-profile" onclick="switchTab('profile', this)"><span class="icon material-icon" aria-hidden="true">person</span> Профиль</button>
+        <button class="nav-btn" id="nav-pet" onclick="switchTab('pet', this)"><span class="icon material-icon" aria-hidden="true">pets</span> Питомец</button>
+        <button class="nav-btn" id="nav-games" onclick="switchTab('games', this)"><span class="icon material-icon" aria-hidden="true">sports_esports</span> Игры</button>
+        <button class="nav-btn" id="nav-top" onclick="switchTab('top', this)"><span class="icon material-icon" aria-hidden="true">emoji_events</span> Топ</button>
+        <button class="nav-btn" id="nav-shop" onclick="switchTab('shop', this)"><span class="icon material-icon" aria-hidden="true">shopping_cart</span> Магазин</button>
+        <button class="nav-btn" id="nav-settings" onclick="switchTab('settings', this)"><span class="icon material-icon" aria-hidden="true">settings</span> Настройки</button>
     </div>
 
     <script>
@@ -507,11 +537,11 @@
             const btn = document.getElementById('theme-btn-settings');
             if (theme === 'light') {
                 body.setAttribute('data-theme', 'light');
-                btn.innerText = '❄️ Морозное утро';
+                btn.innerHTML = '<span class="material-icon" aria-hidden="true">light_mode</span> Морозное утро';
                 localStorage.setItem('theme', 'light');
             } else {
                 body.setAttribute('data-theme', 'dark');
-                btn.innerText = '🎄 Новогодняя ночь';
+                btn.innerHTML = '<span class="material-icon" aria-hidden="true">dark_mode</span> Новогодняя ночь';
                 localStorage.setItem('theme', 'dark');
             }
         }
