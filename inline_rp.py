@@ -259,6 +259,48 @@ def install_inline_rp(dp, bot):
         else:
             await call.answer(row[4], show_alert=True)
 
+    # РП-команды, отправленные обычным сообщением в ответ на сообщение.
+    # Получатель фиксируется по автору reply, а не определяется по тому, кто нажал кнопку.
+    @dp.message(F.reply_to_message, F.text)
+    async def reply_rp(message):
+        raw = (message.text or "").strip()
+        if not message.from_user or not message.reply_to_message or not message.reply_to_message.from_user:
+            return
+        normalized = raw.lower().replace("ё", "е")
+        chosen = None
+        custom = ""
+        for i, action in sorted(enumerate(ACTIONS), key=lambda x: len(x[1][0]), reverse=True):
+            command = action[0].replace("ё", "е")
+            if normalized == command:
+                chosen = i
+                break
+            if normalized.startswith(command + " ") or normalized.startswith(command + "|"):
+                chosen = i
+                custom = raw[len(action[0]):].lstrip(" |").strip()
+                break
+        if chosen is None:
+            return
+        if len(custom) > 20:
+            await message.reply("⚠️ Дополнительный текст к РП-команде: максимум 20 символов.")
+            return
+        sender = message.from_user
+        recipient = message.reply_to_message.from_user
+        if recipient.is_bot or recipient.id == sender.id:
+            await message.reply("⚠️ Нельзя отправить РП-действие самому себе или боту.")
+            return
+        token = _save("rp", sender, recipient.id, custom, chosen)
+        emoji, _, proposal, _ = ACTIONS[chosen]
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="Принять", callback_data="irp2:" + token + ":y", style="success"),
+            InlineKeyboardButton(text="Отказаться", callback_data="irp2:" + token + ":n", style="danger"),
+        ]])
+        sender_link = _mention(sender.id, sender.full_name, sender.username)
+        recipient_link = _mention(recipient.id, recipient.full_name, recipient.username)
+        text = f"{emoji} <b>{sender_link}</b> {proposal.replace('тебя', recipient_link).replace('тебе', recipient_link)}"
+        if custom:
+            text += "\\n\\n💬 " + html.escape(custom)
+        await message.reply(text, parse_mode="HTML", reply_markup=keyboard)
+
     @dp.callback_query(F.data.startswith("irp2:"))
     async def custom_rp(call: CallbackQuery):
         try:
@@ -271,8 +313,11 @@ def install_inline_rp(dp, bot):
             if not row or row[0] != "rp" or row[6] or choice not in ("y", "n"):
                 await call.answer("Действие уже завершено или недоступно.", show_alert=True)
                 return
-            _, sender_id, sender_name, _, body, action_id, _ = row
-            if call.from_user.id == sender_id or not call.inline_message_id:
+            _, sender_id, sender_name, recipient_id, body, action_id, _ = row
+            if recipient_id is not None and call.from_user.id != recipient_id:
+                await call.answer("Это действие адресовано другому пользователю.", show_alert=True)
+                return
+            if call.from_user.id == sender_id or (not call.inline_message_id and not call.message):
                 await call.answer("Ответить может только собеседник.", show_alert=True)
                 return
             receiver = html.escape(call.from_user.full_name)
@@ -283,8 +328,11 @@ def install_inline_rp(dp, bot):
                 text = f"{emoji} <b>{html.escape(sender_name)}</b> " + result.format(target=f"<b>{receiver}</b>")
                 text += "\n\n💬 " + html.escape(body)
             try:
-                await bot.edit_message_text(inline_message_id=call.inline_message_id,
-                                            text=text, parse_mode="HTML", reply_markup=None)
+                if call.inline_message_id:
+                    await bot.edit_message_text(inline_message_id=call.inline_message_id,
+                                                text=text, parse_mode="HTML", reply_markup=None)
+                else:
+                    await call.message.edit_text(text=text, parse_mode="HTML", reply_markup=None)
             except TelegramBadRequest:
                 await call.answer("Действие уже завершено или недоступно.", show_alert=True)
                 return
