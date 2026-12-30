@@ -298,7 +298,7 @@ def install_inline_rp(dp, bot):
         recipient_link = _mention(recipient.id, recipient.full_name, recipient.username)
         text = f"{emoji} <b>{sender_link}</b> {proposal.replace('тебя', recipient_link).replace('тебе', recipient_link)}"
         if custom:
-            text += "\\n\\n💬 " + html.escape(custom)
+            text += "\n\n💬 " + html.escape(custom)
         await message.reply(text, parse_mode="HTML", reply_markup=keyboard)
 
     @dp.callback_query(F.data.startswith("irp2:"))
