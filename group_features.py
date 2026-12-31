@@ -258,7 +258,7 @@ async def cmd_statgroup(message: Message):
         await message.answer("Эта команда работает только в группах.")
         return
     try:
-        _upsert_group(message.chat)
+        await asyncio.to_thread(_upsert_group, message.chat)
         await message.answer("📊 Выбери период статистики:", reply_markup=_stats_keyboard(message.chat.id))
     except Exception as e:
         print(f"[GROUP-STATS] Не удалось открыть статистику для {message.chat.id}: {e}")
@@ -322,7 +322,7 @@ async def cb_groups(callback: CallbackQuery, bot: Bot):
         except ValueError:
             await callback.answer("Ошибка страницы", show_alert=True)
             return
-        groups = _tracked_groups()
+        groups = await asyncio.to_thread(_tracked_groups)
         await callback.message.edit_text(
             f"👥 <b>Группы бота</b> · {len(groups)}",
             parse_mode="HTML",
@@ -365,7 +365,7 @@ async def cmd_topgroups(message: Message, bot: Bot):
     try:
         if message.chat.type in ("group", "supergroup"):
             _upsert_group(message.chat)
-        groups = _tracked_groups()
+        groups = await asyncio.to_thread(_tracked_groups)
     except Exception as e:
         print(f"[GROUP-STATS] Не удалось получить список групп: {e}")
         await message.answer("Не удалось загрузить рейтинг групп. Попробуй ещё раз позже.")
@@ -379,7 +379,7 @@ async def cmd_topgroups(message: Message, bot: Bot):
         try:
             count = await bot.get_chat_member_count(group_id)
             chat = await bot.get_chat(group_id)
-            _upsert_group(chat, count)
+            await asyncio.to_thread(_upsert_group, chat, count)
             title = chat.title or title
         except Exception:
             pass
@@ -491,8 +491,8 @@ class GroupMessageMiddleware(BaseMiddleware):
                 return
 
         try:
-            _upsert_group(event.chat)
-            _record_message(event)
+            await asyncio.to_thread(_upsert_group, event.chat)
+            await asyncio.to_thread(_record_message, event)
         except Exception as e:
             print(f"[GROUP-STATS] Ошибка записи сообщения: {e}")
         return await handler(event, data)
@@ -507,7 +507,7 @@ async def _on_my_chat_member(event: ChatMemberUpdated, bot: Bot):
             count = await bot.get_chat_member_count(chat.id)
         except Exception:
             count = 0
-        _upsert_group(chat, count)
+        await asyncio.to_thread(_upsert_group, chat, count)
     elif event.new_chat_member.status in ("left", "kicked"):
         conn = get_conn()
         try:
