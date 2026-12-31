@@ -5128,11 +5128,13 @@ def _broadcast_parse_buttons(text: str):
     return "\n".join(content_lines).strip(), rows
 
 
-def _broadcast_confirm_kb(owner_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
+def _broadcast_confirm_kb(owner_id: int, button_rows=None) -> InlineKeyboardMarkup:
+    rows = list(button_rows or [])
+    rows.append([
         InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"bc_confirm_{owner_id}"),
         InlineKeyboardButton(text="❌ Отмена", callback_data=f"bc_cancel_{owner_id}"),
-    ]])
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _broadcast_media_type(message: Message):
@@ -5203,7 +5205,7 @@ async def cmd_broadcast(message: Message):
         "━━━━━━━━━━━━━━━\n\n"
         "Подтвердить отправку?"
     )
-    confirm_kb = _broadcast_confirm_kb(owner_id)
+    confirm_kb = _broadcast_confirm_kb(owner_id, button_rows)
 
     try:
         if media_type == "photo":
