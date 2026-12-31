@@ -6164,9 +6164,14 @@ async def cb_prof_page(callback: CallbackQuery):
         await callback.answer("⚠️ Ошибка данных", show_alert=True)
         return
 
+    # Подтверждаем нажатие до чтения БД и формирования страницы:
+    # Telegram ждёт callback.answer ограниченное время.
+    await callback.answer()
+
     text, kb = _build_profile_page(target_id, viewer_id, page)
     if text is None:
-        await callback.answer("⚠️ Профиль не найден", show_alert=True)
+        if callback.message:
+            await callback.message.answer("⚠️ Профиль не найден")
         return
 
     try:
@@ -6180,7 +6185,6 @@ async def cb_prof_page(callback: CallbackQuery):
             )
     except Exception as e:
         print(f"[PROF] Ошибка редактирования: {e}")
-    await callback.answer()
 
 
 
