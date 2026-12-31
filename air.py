@@ -8079,7 +8079,7 @@ async def _casino_play(user, bet: int, edit_target):
 async def cmd_casino(message: Message):
     log_cmd("🎰 /casino", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split()[1:]
     if len(args) != 1:
@@ -8325,7 +8325,7 @@ async def cmd_ball(message: Message):
 async def cmd_daily(message: Message):
     log_cmd("🎁 /daily", message)
     user = message.from_user
-    if is_account_deleted(user.id):
+    if await asyncio.to_thread(is_account_deleted, user.id):
         await message.answer("⛔ Этот аккаунт удалён без возможности восстановления.")
         return
     await asyncio.to_thread(ensure_user, user)
@@ -11170,7 +11170,7 @@ async def cmd_duel(message: Message):
         await message.answer(f"❌ {target_name} забанен")
         return
 
-    balance = get_balance(user.id)
+    balance = await asyncio.to_thread(get_balance, user.id)
     if balance < bet:
         await message.answer(
             f"😢 <b>Недостаточно msg!</b>\n\n"
@@ -14347,7 +14347,7 @@ async def catch_all_messages(message: Message):
     # 5. ОБЫЧНОЕ НАЧИСЛЕНИЕ МОНЕТ ЗА СООБЩЕНИЕ
     # =================================
     try:
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
     except Exception:
         vip = False
 
