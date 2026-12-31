@@ -12133,9 +12133,11 @@ def _find_target_by_arg(message: Message, arg: str = None):
     """
     if message.reply_to_message:
         target = message.reply_to_message.from_user
-        if target.is_bot:
+        if target is None or target.is_bot:
             return None, None
-        ensure_user(target)
+        # Пользователь уже определён Telegram-ответом.
+        # Не вызываем ensure_user здесь: регистрация/обновление записи
+        # выполняется безопасно в самом обработчике после проверки аргументов.
         return target.id, target.full_name
     
     if arg:
