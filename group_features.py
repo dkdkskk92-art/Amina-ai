@@ -36,18 +36,18 @@ def init_group_storage():
     try:
         cur = conn.cursor()
         cur.execute("""CREATE TABLE IF NOT EXISTS tracked_groups (
-            group_id INTEGER PRIMARY KEY,
+            group_id BIGINT PRIMARY KEY,
             title TEXT NOT NULL DEFAULT '',
             username TEXT,
-            member_count INTEGER NOT NULL DEFAULT 0,
+            member_count BIGINT NOT NULL DEFAULT 0,
             discovered_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )""")
         cur.execute("""CREATE TABLE IF NOT EXISTS group_message_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_id INTEGER NOT NULL,
-            message_id INTEGER NOT NULL,
-            user_id INTEGER NOT NULL,
+            id BIGSERIAL PRIMARY KEY,
+            group_id BIGINT NOT NULL,
+            message_id BIGINT NOT NULL,
+            user_id BIGINT NOT NULL,
             full_name TEXT NOT NULL DEFAULT '',
             username TEXT,
             created_at TEXT NOT NULL,
@@ -58,16 +58,16 @@ def init_group_storage():
         cur.execute("""CREATE INDEX IF NOT EXISTS idx_group_events_user
             ON group_message_events(group_id, user_id, created_at)""")
         cur.execute("""CREATE TABLE IF NOT EXISTS profanity_marks (
-            user_id INTEGER PRIMARY KEY,
-            group_id INTEGER NOT NULL,
+            user_id BIGINT PRIMARY KEY,
+            group_id BIGINT NOT NULL,
             marked_at TEXT NOT NULL
         )""")
         cur.execute("""CREATE TABLE IF NOT EXISTS group_member_activity (
-            group_id INTEGER NOT NULL,
-            user_id INTEGER NOT NULL,
+            group_id BIGINT NOT NULL,
+            user_id BIGINT NOT NULL,
             full_name TEXT NOT NULL DEFAULT '',
             username TEXT,
-            message_count INTEGER NOT NULL DEFAULT 0,
+            message_count BIGINT NOT NULL DEFAULT 0,
             last_message_at TEXT NOT NULL,
             PRIMARY KEY(group_id, user_id)
         )""")
@@ -81,7 +81,7 @@ def add_profanity_mark(user_id: int, group_id: int) -> bool:
     try:
         cur = conn.cursor()
         cur.execute(
-            "INSERT OR IGNORE INTO profanity_marks (user_id, group_id, marked_at) VALUES (%s, %s, %s)",
+            "INSERT INTO profanity_marks (user_id, group_id, marked_at) VALUES (%s, %s, %s) ON CONFLICT (user_id) DO NOTHING",
             (int(user_id), int(group_id), _now().isoformat()),
         )
         created = cur.rowcount > 0
@@ -153,9 +153,9 @@ def _record_message(message):
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("""INSERT OR IGNORE INTO group_message_events
+        cur.execute("""INSERT INTO group_message_events
             (group_id,message_id,user_id,full_name,username,created_at)
-            VALUES (%s,%s,%s,%s,%s,%s)""",
+            VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (group_id, message_id) DO NOTHING""",
             (message.chat.id, message.message_id, user.id, full_name, user.username, created))
         if cur.rowcount:
             cur.execute("""INSERT INTO group_member_activity
