@@ -277,7 +277,7 @@ async def cb_statgroup(callback: CallbackQuery):
     if callback.message.chat.id != group_id:
         await callback.answer("Эта статистика относится к другой группе.", show_alert=True)
         return
-    rows = _top_members(group_id, period, 20)
+    rows = await asyncio.to_thread(_top_members, group_id, period, 20)
     text = f"📊 <b>Топ участников — {_period_label(period)}</b>\n\n{_format_top(rows)}"
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=_stats_keyboard(group_id))
     await callback.answer()
@@ -303,7 +303,7 @@ async def cmd_groups(message: Message):
     if not message.from_user or message.from_user.id != OWNER_ID:
         await message.answer("⛔ Команда доступна только владельцу.")
         return
-    groups = _tracked_groups()
+    groups = await asyncio.to_thread(_tracked_groups)
     await message.answer(f"👥 <b>Группы бота</b> · {len(groups)}",
                          parse_mode="HTML", reply_markup=_groups_keyboard(0, groups))
 
@@ -336,26 +336,30 @@ async def cb_groups(callback: CallbackQuery, bot: Bot):
         except ValueError:
             await callback.answer("Некорректная группа", show_alert=True)
             return
-        row = _get_group(group_id)
+        row = await asyncio.to_thread(_get_group, group_id)
         if not row:
             await callback.answer("Группа не найдена", show_alert=True)
             return
         try:
             members = await bot.get_chat_member_count(group_id)
             chat = await bot.get_chat(group_id)
-            _upsert_group(chat, members)
-            row = _get_group(group_id)
+            await asyncio.to_thread(_upsert_group, chat, members)
+            row = await asyncio.to_thread(_get_group, group_id)
         except Exception as e:
             print(f"[GROUPS] Не удалось обновить сведения {group_id}: {e}")
         _, title, members = row
+        counts = await asyncio.gather(*(
+            asyncio.to_thread(_period_count, group_id, period)
+            for period in ("day", "week", "month", "all")
+        ))
         body = (f"👥 <b>{html.escape(title)}</b>\n"
                 f"ID: <code>{group_id}</code>\n"
                 f"Участников: <b>{members}</b>\n\n"
                 f"Сообщений:\n"
-                f"• День: <b>{_period_count(group_id,'day')}</b>\n"
-                f"• Неделя: <b>{_period_count(group_id,'week')}</b>\n"
-                f"• Месяц: <b>{_period_count(group_id,'month')}</b>\n"
-                f"• Всё время: <b>{_period_count(group_id,'all')}</b>")
+                f"• День: <b>{counts[0]}</b>\n"
+                f"• Неделя: <b>{counts[1]}</b>\n"
+                f"• Месяц: <b>{counts[2]}</b>\n"
+                f"• Всё время: <b>{counts[3]}</b>")
         kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="↩️ Вернуться к группам", callback_data="groups_page:0")]])
         await callback.message.edit_text(body, parse_mode="HTML", reply_markup=kb)
         await callback.answer()
@@ -364,7 +368,7 @@ async def cb_groups(callback: CallbackQuery, bot: Bot):
 async def cmd_topgroups(message: Message, bot: Bot):
     try:
         if message.chat.type in ("group", "supergroup"):
-            _upsert_group(message.chat)
+            await asyncio.to_thread(_upsert_group, message.chat)
         groups = await asyncio.to_thread(_tracked_groups)
     except Exception as e:
         print(f"[GROUP-STATS] Не удалось получить список групп: {e}")
@@ -384,15 +388,17 @@ async def cmd_topgroups(message: Message, bot: Bot):
         except Exception:
             pass
         refreshed.append((group_id, title, count))
-    conn = get_conn()
-    try:
-        cur = conn.cursor()
-        cur.execute("""SELECT g.group_id,g.title,COUNT(e.id) AS n
-            FROM tracked_groups g LEFT JOIN group_message_events e ON e.group_id=g.group_id
-            GROUP BY g.group_id ORDER BY n DESC,g.title COLLATE NOCASE LIMIT 10""")
-        msg_top = cur.fetchall()
-    finally:
-        release_conn(conn)
+    def _load_message_top():
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            cur.execute("""SELECT g.group_id,g.title,COUNT(e.id) AS n
+                FROM tracked_groups g LEFT JOIN group_message_events e ON e.group_id=g.group_id
+                GROUP BY g.group_id ORDER BY n DESC,g.title COLLATE NOCASE LIMIT 10""")
+            return cur.fetchall()
+        finally:
+            release_conn(conn)
+    msg_top = await asyncio.to_thread(_load_message_top)
     members_top = sorted(refreshed, key=lambda x: (-x[2], x[1].casefold()))[:10]
     lines = ["🏆 <b>Топ групп по сообщениям · всё время</b>"]
     lines += [f"{i}. {html.escape(title[:45])} — <b>{n}</b>" for i, (_,title,n) in enumerate(msg_top,1)]
@@ -481,7 +487,7 @@ class GroupMessageMiddleware(BaseMiddleware):
             message_text = event.text or event.caption or ""
             if _contains_profanity(message_text):
                 try:
-                    add_profanity_mark(event.from_user.id, event.chat.id)
+                    await asyncio.to_thread(add_profanity_mark, event.from_user.id, event.chat.id)
                 except Exception as e:
                     print(f"[ANTIMAT] Ошибка сохранения пометки: {e}")
                 try:
@@ -491,8 +497,10 @@ class GroupMessageMiddleware(BaseMiddleware):
                 return
 
         try:
-            await asyncio.to_thread(_upsert_group, event.chat)
-            await asyncio.to_thread(_record_message, event)
+            await asyncio.gather(
+                asyncio.to_thread(_upsert_group, event.chat),
+                asyncio.to_thread(_record_message, event),
+            )
         except Exception as e:
             print(f"[GROUP-STATS] Ошибка записи сообщения: {e}")
         return await handler(event, data)
