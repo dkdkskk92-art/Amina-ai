@@ -93,7 +93,7 @@ def begin_write(conn, cur):
     if DATABASE_URL:
         cur.execute("SELECT pg_advisory_xact_lock(7564741700)")
     else:
-        begin_write(conn, cur)
+        cur.execute("BEGIN IMMEDIATE")
 
 
 def release_conn(conn):
@@ -524,7 +524,7 @@ def ensure_user(user) -> dict:
     try:
         cur = conn.cursor()
         # Блокируем конкурирующие регистрации до чтения MAX(custom_id).
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT deleted_at FROM deleted_accounts WHERE user_id = %s",
             (user.id,),
@@ -847,7 +847,7 @@ def try_spend_balance(user_id: int, amount: int) -> tuple:
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
             (user_id, user_id),
@@ -898,7 +898,7 @@ def claim_case_purchase(user_id: int, case_type: str, price: int, cooldown_secon
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         now = datetime.now()
 
         if cooldown_seconds is not None:
@@ -1097,7 +1097,7 @@ def buy_vip(user_id: int, weeks: int, discount_percent: int = 0) -> tuple:
     cur = conn.cursor()
     try:
         # Сериализуем одновременные покупки: нельзя потерять добавленные дни VIP.
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
 
         # Получаем текущий vip_until
         cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
@@ -1221,7 +1221,7 @@ def give_vip_days(user_id: int, days: int):
     """Выдаёт VIP на N дней с защитой от параллельного начисления."""
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("BEGIN IMMEDIATE")
+    begin_write(conn, cur)
     cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
     row = cur.fetchone()
     if not row:
@@ -1380,7 +1380,7 @@ def claim_daily_wheel(user_id: int, prize_type: str, value: int, streak: int, co
     conn = get_conn()
     cur = conn.cursor()
     try:
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute("UPDATE users SET last_daily = %s, daily_streak = %s WHERE user_id = %s AND (last_daily IS NULL OR last_daily <= %s)", (now.isoformat(), streak, user_id, cutoff))
         if cur.rowcount != 1:
             conn.rollback()
@@ -2752,7 +2752,7 @@ def claim_case_cooldown_if_available(user_id: int, case_type: str, cooldown_seco
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT last_open FROM case_cooldowns WHERE user_id = %s AND case_type = %s",
             (user_id, case_type),
@@ -2861,7 +2861,7 @@ def marry_users(user1_id: int, user2_id: int) -> tuple:
 
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("BEGIN IMMEDIATE")
+    begin_write(conn, cur)
 
     # Уже в браке?
     cur.execute(
@@ -2929,7 +2929,7 @@ def divorce_users(user_id: int) -> tuple:
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT id, user1_id, user2_id, balance FROM marriages "
             "WHERE user1_id = %s OR user2_id = %s LIMIT 1",
@@ -4662,7 +4662,7 @@ def wedding_case_claim_if_available(user_id: int, cooldown_hours: int = 24) -> b
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
             (user_id, user_id),
