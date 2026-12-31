@@ -5,6 +5,11 @@ import os
 import re
 import sqlite3
 
+try:
+    import psycopg
+except ImportError:
+    psycopg = None
+
 # Новогодняя акция: 28.12.2026 00:00 — 04.01.2027 00:00 по Красноярску.
 NEW_YEAR_TZ = ZoneInfo("Asia/Krasnoyarsk")
 NEW_YEAR_SALE_START = datetime(2026, 12, 28, 0, 0, tzinfo=NEW_YEAR_TZ)
@@ -28,8 +33,13 @@ def discounted_price(amount: int, percent: int = NEW_YEAR_DISCOUNT_PERCENT, mini
     return max(minimum, (amount * (100 - percent) + 50) // 100)
 
 
-# Единая файловая SQLite-база для бота и мини-приложения.
+# PostgreSQL включается общей переменной Bothost; SQLite остаётся источником миграции/резервом.
+DATABASE_URL = os.getenv("AminaDatabase", "").strip()
 DB_PATH = os.path.abspath(os.getenv("DB_PATH", "/app/data/game.sqlite3"))
+DB_INTEGRITY_ERRORS = (
+    (sqlite3.IntegrityError, psycopg.IntegrityError)
+    if psycopg is not None else (sqlite3.IntegrityError,)
+)
 
 
 class SQLiteCursor(sqlite3.Cursor):
@@ -61,7 +71,12 @@ class SQLiteConnection(sqlite3.Connection):
 
 
 def get_conn():
-    """Открывает соединение с общей файловой базой."""
+    """Открывает PostgreSQL при наличии AminaDatabase, иначе локальную SQLite."""
+    if DATABASE_URL:
+        if psycopg is None:
+            raise RuntimeError("Для PostgreSQL установи пакет psycopg[binary].")
+        return psycopg.connect(DATABASE_URL, connect_timeout=20)
+
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(
         DB_PATH, timeout=30, check_same_thread=False, factory=SQLiteConnection
@@ -73,12 +88,22 @@ def get_conn():
     return conn
 
 
+def begin_write(conn, cur):
+    """Начинает сериализованную write-транзакцию на обеих СУБД."""
+    if DATABASE_URL:
+        cur.execute("SELECT pg_advisory_xact_lock(7564741700)")
+    else:
+        begin_write(conn, cur)
+
+
 def release_conn(conn):
     """Откатывает незавершённую транзакцию и закрывает соединение."""
     try:
         if conn is not None:
-            if conn.in_transaction:
+            try:
                 conn.rollback()
+            except Exception:
+                pass
             conn.close()
     except Exception:
         pass
@@ -635,8 +660,8 @@ def process_star_payment(user_id: int, stars: int, telegram_charge_id: str, prov
     conn = get_conn()
     cur = conn.cursor()
     try:
-        cur.execute('INSERT INTO payments (user_id, stars_amount, msg_amount, telegram_charge_id, provider_charge_id, created_at) VALUES (%s, %s, 0, %s, %s, %s)', (user_id, stars, telegram_charge_id, provider_charge_id or '', datetime.now().isoformat()))
-        payment_id = cur.lastrowid
+        cur.execute('INSERT INTO payments (user_id, stars_amount, msg_amount, telegram_charge_id, provider_charge_id, created_at) VALUES (%s, %s, 0, %s, %s, %s) RETURNING id', (user_id, stars, telegram_charge_id, provider_charge_id or '', datetime.now().isoformat()))
+        payment_id = cur.fetchone()[0]
         result = {'ok': True, 'duplicate': False, 'balance': None, 'vip_until': None, 'payment_code': None}
         if reward_type in ('msg', 'lcase_msg'):
             amount = int(reward_value)
@@ -679,7 +704,7 @@ def process_star_payment(user_id: int, stars: int, telegram_charge_id: str, prov
             cur.execute('INSERT INTO case_cooldowns (user_id, case_type, last_open) VALUES (%s, %s, %s) ON CONFLICT (user_id, case_type) DO UPDATE SET last_open = EXCLUDED.last_open', (user_id, 'lcase', now_text))
         conn.commit()
         return result
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         conn.rollback()
         return {'ok': False, 'duplicate': True, 'error': 'duplicate_charge'}
     except Exception as e:
@@ -2438,13 +2463,13 @@ def add_shop_item(name: str, price: int, effect_type: str,
     cur.execute(
         "INSERT INTO shop_items "
         "(name, price, effect_type, duration_hours, limit_total, limit_per_user, visible_to, sold_count, created_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, 0, %s)",
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, 0, %s) RETURNING id",
         (name, price, effect_type, duration_hours,
          limit_total, limit_per_user, visible_to,
          datetime.now().isoformat())
     )
+    item_id = cur.fetchone()[0]
     conn.commit()
-    item_id = cur.lastrowid
     release_conn(conn)
     return item_id
 
@@ -2620,11 +2645,11 @@ def add_warn(user_id: int, reason: str, warned_by: int) -> int:
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO warns (user_id, reason, warned_by, warned_at) "
-        "VALUES (%s, %s, %s, %s)",
+        "VALUES (%s, %s, %s, %s) RETURNING id",
         (user_id, reason, warned_by, now)
     )
+    warn_id = cur.fetchone()[0]
     conn.commit()
-    warn_id = cur.lastrowid
     release_conn(conn)
     return warn_id
 
@@ -3044,11 +3069,11 @@ def duel_create(challenger_id: int, opponent_id: int, bet: int) -> int:
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO duels (challenger_id, opponent_id, bet, status, created_at, updated_at) "
-        "VALUES (%s, %s, %s, 'pending', %s, %s)",
+        "VALUES (%s, %s, %s, 'pending', %s, %s) RETURNING id",
         (challenger_id, opponent_id, bet, datetime.now().isoformat(), datetime.now().isoformat())
     )
+    duel_id = cur.fetchone()[0]
     conn.commit()
-    duel_id = cur.lastrowid
     release_conn(conn)
     return duel_id
 
@@ -3386,13 +3411,13 @@ def ttt_create(player_x_id: int, player_o_id: int, bet: int) -> int:
     cur.execute(
         "INSERT INTO tictactoe "
         "(player_x_id, player_o_id, bet, board, turn_id, status, created_at, last_move_at) "
-        "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s)",
+        "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s) RETURNING id",
         (player_x_id, player_o_id, bet,
          "---------", player_x_id,
          datetime.now().isoformat(), datetime.now().isoformat())
     )
+    game_id = cur.fetchone()[0]
     conn.commit()
-    game_id = cur.lastrowid
     release_conn(conn)
     return game_id
 
@@ -4061,11 +4086,12 @@ def pet_add(user_id: int, pet_type: str, pet_name: str) -> int:
         cur.execute(
             "INSERT INTO user_pets "
             "(user_id, pet_type, pet_name, mood, fed_at, created_at, is_active, death_notified) "
-            "VALUES (%s, %s, %s, 100, %s, %s, %s, 0)",
+            "VALUES (%s, %s, %s, 100, %s, %s, %s, 0) RETURNING id",
             (user_id, pet_type, pet_name.strip(), now, now, is_active)
         )
+        pet_id = cur.fetchone()[0]
         conn.commit()
-        return cur.lastrowid
+        return pet_id
     except sqlite3.IntegrityError:
         return 0
     except Exception as e:
@@ -4895,7 +4921,7 @@ def admin_set_custom_id(user_id: int, new_custom_id: int) -> tuple:
 def pet_xp_get(pet_id: int) -> int:
     conn = get_conn()
     try:
-        row = conn.cursor().execute("SELECT xp FROM pet_progress WHERE pet_id = ?", (pet_id,)).fetchone()
+        row = conn.cursor().execute("SELECT xp FROM pet_progress WHERE pet_id = %s", (pet_id,)).fetchone()
         return row[0] if row else 0
     finally:
         release_conn(conn)
@@ -4905,7 +4931,7 @@ def pet_xp_add(pet_id: int, amount: int = 10):
     conn = get_conn()
     try:
         conn.cursor().execute(
-            "INSERT INTO pet_progress (pet_id, xp) VALUES (?, ?) "
+            "INSERT INTO pet_progress (pet_id, xp) VALUES (%s, %s) "
             "ON CONFLICT(pet_id) DO UPDATE SET xp = xp + excluded.xp",
             (pet_id, amount),
         )
