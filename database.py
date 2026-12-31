@@ -2574,7 +2574,7 @@ def add_access(user_id: int, level: str, added_by: int) -> bool:
         )
         conn.commit()
         result = True
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         result = False
     release_conn(conn)
     return result
@@ -3251,7 +3251,7 @@ def unlock_achievement(user_id: int, ach_id: str) -> bool:
         )
         conn.commit()
         result = True
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         result = False
     release_conn(conn)
     return result
@@ -3786,7 +3786,7 @@ def promo_create(code: str, reward_type: str, reward_value: int, max_uses: int =
         )
         conn.commit()
         return True
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         return False
     finally:
         release_conn(conn)
@@ -4092,7 +4092,7 @@ def pet_add(user_id: int, pet_type: str, pet_name: str) -> int:
         pet_id = cur.fetchone()[0]
         conn.commit()
         return pet_id
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         return 0
     except Exception as e:
         print(f"[DB] pet_add error: {e}")
@@ -4176,7 +4176,7 @@ def pet_rename(pet_id: int, new_name: str) -> bool:
         )
         conn.commit()
         return cur.rowcount > 0
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         return False
     finally:
         release_conn(conn)
