@@ -697,7 +697,8 @@ class BanMiddleware(BaseMiddleware):
 
         user = event.from_user
 
-        deleted_until = get_account_deletion_until(user.id)
+        # PostgreSQL/SQLite-драйвер синхронный: не блокируем asyncio event loop.
+        deleted_until = await asyncio.to_thread(get_account_deletion_until, user.id)
         if deleted_until:
             if event.text and event.text.lstrip().startswith("/"):
                 if deleted_until == datetime.max:
@@ -714,10 +715,10 @@ class BanMiddleware(BaseMiddleware):
                 )
             return
 
-        ensure_user(user)
+        await asyncio.to_thread(ensure_user, user)
 
         try:
-            ban = get_active_ban(user.id)
+            ban = await asyncio.to_thread(get_active_ban, user.id)
         except Exception as e:
             print(f"[BAN-MW] Ошибка get_active_ban: {e}")
             ban = None
@@ -855,20 +856,21 @@ async def _duel_watchdog():
     while True:
         await asyncio.sleep(30)
         try:
-            total_timeout_duels = set(get_stale_duels(DUEL_TIMEOUT))
-            turn_timeout_duels = set(get_turn_stale_duels(DUEL_TURN_TIMEOUT))
+            # SQL выполняется в worker thread, не останавливая обработку Telegram updates.
+            total_timeout_duels = set(await asyncio.to_thread(get_stale_duels, DUEL_TIMEOUT))
+            turn_timeout_duels = set(await asyncio.to_thread(get_turn_stale_duels, DUEL_TURN_TIMEOUT))
             stale = total_timeout_duels | turn_timeout_duels
             for did in stale:
                 async with get_duel_lock(did):
-                    duel = duel_get(did)
+                    duel = await asyncio.to_thread(duel_get, did)
                     if not duel or duel[4] != "active":
                         continue
 
                     (_, ch_id, op_id, bet, status, hp1, hp2, am1, am2,
                      turn, msg_id, chat_id, *_rest) = duel
-                    add_balance(ch_id, bet)
-                    add_balance(op_id, bet)
-                    log_transaction(ch_id, op_id, bet, "duel_timeout")
+                    await asyncio.to_thread(add_balance, ch_id, bet)
+                    await asyncio.to_thread(add_balance, op_id, bet)
+                    await asyncio.to_thread(log_transaction, ch_id, op_id, bet, "duel_timeout")
 
                     timeout_reason = (
                         "время хода истекло"
@@ -888,14 +890,14 @@ async def _duel_watchdog():
                             )
                         except Exception:
                             pass
-                    duel_delete(did)
+                    await asyncio.to_thread(duel_delete, did)
 
-            old_pending = get_pending_duels_older_than(DUEL_TIMEOUT)
+            old_pending = await asyncio.to_thread(get_pending_duels_older_than, DUEL_TIMEOUT)
             for did in old_pending:
                 async with get_duel_lock(did):
                     duel = duel_get(did)
                     if duel and duel[4] == "pending":
-                        duel_delete(did)
+                        await asyncio.to_thread(duel_delete, did)
 
         except Exception as e:
             print(f"[DUEL-WATCHDOG] Ошибка: {e}")
@@ -6168,7 +6170,8 @@ async def cb_prof_page(callback: CallbackQuery):
     # Telegram ждёт callback.answer ограниченное время.
     await callback.answer()
 
-    text, kb = _build_profile_page(target_id, viewer_id, page)
+    # Формирование профиля включает синхронные запросы к БД.
+    text, kb = await asyncio.to_thread(_build_profile_page, target_id, viewer_id, page)
     if text is None:
         if callback.message:
             await callback.message.answer("⚠️ Профиль не найден")
@@ -14437,7 +14440,8 @@ async def _db_backup_loop():
                 time_str = datetime.now().strftime("%d.%m_%H-%M")
                 backup_filename = f"/tmp/users_backup_{time_str}.sqlite3"
                 try:
-                    backup_database(backup_filename)
+                    # Снимок БД может быть долгим — не блокируем polling.
+                    await asyncio.to_thread(backup_database, backup_filename)
                     await bot.send_document(
                         chat_id=BACKUP_OWNER_ID,
                         document=FSInputFile(backup_filename),
