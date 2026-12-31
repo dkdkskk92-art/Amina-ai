@@ -4212,7 +4212,7 @@ def _idea_db_init():
         conn.execute("""
             CREATE TABLE IF NOT EXISTS user_ideas (
                 id BIGSERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL,
+                user_id BIGINT NOT NULL,
                 custom_id INTEGER,
                 username TEXT,
                 user_link TEXT NOT NULL,
