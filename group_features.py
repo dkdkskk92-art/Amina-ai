@@ -497,10 +497,8 @@ class GroupMessageMiddleware(BaseMiddleware):
                 return
 
         try:
-            await asyncio.gather(
-                asyncio.to_thread(_upsert_group, event.chat),
-                asyncio.to_thread(_record_message, event),
-            )
+            await asyncio.to_thread(_upsert_group, event.chat)
+            await asyncio.to_thread(_record_message, event)
         except Exception as e:
             print(f"[GROUP-STATS] Ошибка записи сообщения: {e}")
         return await handler(event, data)
