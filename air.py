@@ -76,7 +76,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     clear_bot_soon,
     get_all_user_ids,
     get_case_cooldown, set_case_cooldown, clear_case_cooldown, claim_case_cooldown_if_available, claim_case_purchase,
-    DB_PATH, backup_database, get_conn, release_conn,
+    DB_PATH, DATABASE_URL, backup_database, get_conn, release_conn,
     init_db, ensure_user, get_user, get_user_by_custom_id, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily, claim_daily_if_available,
@@ -14164,8 +14164,11 @@ async def cmd_status(message: Message):
 
     # ─── Размер локальной SQLite-базы ───
     try:
-        db_bytes = os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0
-        db_text = f"{db_bytes / (1024 * 1024):.2f} МБ"
+        if DATABASE_URL:
+            db_text = "PostgreSQL (общая база)"
+        else:
+            db_bytes = os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0
+            db_text = f"{db_bytes / (1024 * 1024):.2f} МБ"
     except Exception:
         db_text = "?"
 
