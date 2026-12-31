@@ -276,9 +276,21 @@ def install_inline_rp(dp, bot):
         else:
             await call.answer(row[4], show_alert=True)
 
+    # Фильтр пропускает в RP-обработчик только настоящие RP-действия.
+    # Иначе общий F.reply_to_message, F.text перехватывал ВСЕ ответы на сообщения
+    # раньше команд /start, /addmsg и остальных обработчиков.
+    def is_reply_rp_action(message):
+        raw = (message.text or "").strip().lower().replace("ё", "е")
+        return any(
+            raw == action[0].replace("ё", "е")
+            or raw.startswith(action[0].replace("ё", "е") + " ")
+            or raw.startswith(action[0].replace("ё", "е") + "|")
+            for action in ACTIONS
+        )
+
     # РП-команды, отправленные обычным сообщением в ответ на сообщение.
     # Получатель фиксируется по автору reply, а не определяется по тому, кто нажал кнопку.
-    @dp.message(F.reply_to_message, F.text)
+    @dp.message(F.reply_to_message, F.text, is_reply_rp_action)
     async def reply_rp(message):
         raw = (message.text or "").strip()
         if not message.from_user or not message.reply_to_message or not message.reply_to_message.from_user:
