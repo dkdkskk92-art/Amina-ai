@@ -895,7 +895,7 @@ async def _duel_watchdog():
             old_pending = await asyncio.to_thread(get_pending_duels_older_than, DUEL_TIMEOUT)
             for did in old_pending:
                 async with get_duel_lock(did):
-                    duel = duel_get(did)
+                    duel = await asyncio.to_thread(duel_get, did)
                     if duel and duel[4] == "pending":
                         await asyncio.to_thread(duel_delete, did)
 
