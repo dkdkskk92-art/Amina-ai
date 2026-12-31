@@ -461,7 +461,7 @@ def install_emoji_request_middleware(bot):
                 chat_id = int(chat_id)
             except (TypeError, ValueError):
                 chat_id = 0
-            vip = bool(chat_id > 0 and is_vip_active(chat_id))
+            vip = bool(chat_id > 0 and await asyncio.to_thread(is_vip_active, chat_id))
 
             parse_mode = getattr(method, "parse_mode", None)
             parse_mode_name = getattr(parse_mode, "value", parse_mode)
@@ -5558,7 +5558,7 @@ async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
             expected_amount = discounted_price(25, minimum=1) if is_sale_invoice else 25
             if value != 25 or pre_checkout_query.total_amount != expected_amount:
                 raise ValueError('wrong legendary case amount')
-            cooldown_seconds = 0 if is_vip_active(owner_id) else 60 * 60
+            cooldown_seconds = 0 if await asyncio.to_thread(is_vip_active, owner_id) else 60 * 60
             if not claim_case_cooldown_if_available(owner_id, 'lcase', cooldown_seconds):
                 raise ValueError('legendary case cooldown is active')
         elif action == 'buyvip':
