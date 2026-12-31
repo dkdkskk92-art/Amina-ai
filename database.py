@@ -4,11 +4,14 @@ from zoneinfo import ZoneInfo
 import os
 import re
 import sqlite3
+import threading
 
 try:
     import psycopg
+    from psycopg_pool import ConnectionPool
 except ImportError:
     psycopg = None
+    ConnectionPool = None
 
 # Новогодняя акция: 28.12.2026 00:00 — 04.01.2027 00:00 по Красноярску.
 NEW_YEAR_TZ = ZoneInfo("Asia/Krasnoyarsk")
@@ -40,6 +43,28 @@ DB_INTEGRITY_ERRORS = (
     (sqlite3.IntegrityError, psycopg.IntegrityError)
     if psycopg is not None else (sqlite3.IntegrityError,)
 )
+
+# Reuse PostgreSQL connections instead of opening a new TCP/TLS session for
+# every small query. ConnectionPool is thread-safe and works with to_thread().
+_DB_POOL = None
+_DB_POOL_LOCK = threading.Lock()
+
+def _get_postgres_pool():
+    global _DB_POOL
+    if ConnectionPool is None:
+        raise RuntimeError("Для PostgreSQL установи psycopg[binary,pool].")
+    if _DB_POOL is None:
+        with _DB_POOL_LOCK:
+            if _DB_POOL is None:
+                _DB_POOL = ConnectionPool(
+                    conninfo=DATABASE_URL,
+                    min_size=1,
+                    max_size=10,
+                    timeout=10,
+                    kwargs={"connect_timeout": 10},
+                    open=True,
+                )
+    return _DB_POOL
 
 
 class SQLiteCursor(sqlite3.Cursor):
@@ -73,9 +98,7 @@ class SQLiteConnection(sqlite3.Connection):
 def get_conn():
     """Открывает PostgreSQL при наличии AminaDatabase, иначе локальную SQLite."""
     if DATABASE_URL:
-        if psycopg is None:
-            raise RuntimeError("Для PostgreSQL установи пакет psycopg[binary].")
-        return psycopg.connect(DATABASE_URL, connect_timeout=20)
+        return _get_postgres_pool().getconn()
 
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(
@@ -104,7 +127,10 @@ def release_conn(conn):
                 conn.rollback()
             except Exception:
                 pass
-            conn.close()
+            if DATABASE_URL and _DB_POOL is not None:
+                _DB_POOL.putconn(conn)
+            else:
+                conn.close()
     except Exception:
         pass
 
