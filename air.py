@@ -700,7 +700,7 @@ class BanMiddleware(BaseMiddleware):
         # Один сетевой round-trip вместо трёх последовательных обращений.
         try:
             user_exists, deleted_until, ban = await asyncio.to_thread(
-                get_message_access_state, user.id
+                get_message_access_state, user.id, user.username, user.full_name
             )
         except Exception as e:
             print(f"[BAN-MW] Ошибка проверки доступа: {e}")
