@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile changed bot modules
-        run: python -m py_compile air.py database.py group_features.py
+        run: python -m py_compile air.py database.py group_features.py inline_rp.py postgres_migration.py run.py api.py
