@@ -570,6 +570,9 @@ def get_duel_lock(duel_id: int) -> asyncio.Lock:
     return lock
 
 
+# { user_id: pet_id } — питомцы, ждущие имени
+_pending_pet_names: dict = {}
+
 # =====================================
 #  ФЛАГ БЛОКИРОВКИ ВО ВРЕМЯ /resetmsg
 # =====================================
