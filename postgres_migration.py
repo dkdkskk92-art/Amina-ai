@@ -103,21 +103,56 @@ def _ensure_source_schema(source, cur, target_tables):
     return source_tables
 
 
+def preflight_postgres_migration() -> None:
+    """До init_db убеждается, что незнакомая PostgreSQL-база действительно пустая."""
+    if not DATABASE_URL:
+        return
+
+    conn = psycopg.connect(DATABASE_URL, connect_timeout=20)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS amina_migrations ("
+                "migration_key TEXT PRIMARY KEY, completed_at TEXT NOT NULL, "
+                "source_path TEXT NOT NULL, table_counts JSONB NOT NULL)"
+            )
+            conn.commit()
+            cur.execute(
+                "SELECT 1 FROM amina_migrations WHERE migration_key=%s",
+                (MIGRATION_KEY,),
+            )
+            if cur.fetchone():
+                return
+
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema=current_schema() AND table_type='BASE TABLE' "
+                "AND table_name <> 'amina_migrations'"
+            )
+            tables = [row[0] for row in cur.fetchall()]
+            populated = []
+            for table in tables:
+                cur.execute(sql.SQL("SELECT COUNT(*) FROM {}").format(sql.Identifier(table)))
+                count = cur.fetchone()[0]
+                if count:
+                    populated.append((table, count))
+            if populated:
+                raise RuntimeError(
+                    "[MIGRATION] PostgreSQL уже содержит данные, а отметки переноса нет. "
+                    "Запуск остановлен до любых изменений: " + repr(populated[:10])
+                )
+    finally:
+        conn.close()
+
+
 def migrate_sqlite_to_postgres() -> dict:
     """Переносит все таблицы и строки одной транзакцией; безопасен при повторном запуске."""
     if not DATABASE_URL:
         print("[MIGRATION] AminaDatabase не задана — остаёмся на SQLite.")
         return {"skipped": True, "reason": "postgres_not_configured"}
 
-    if not os.path.isfile(DB_PATH):
-        raise RuntimeError(
-            f"[MIGRATION] Не найден исходный SQLite-файл: {DB_PATH}. "
-            "Останавливаю запуск, чтобы не создать пустую базу вместо старых данных."
-        )
-
-    source = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-    source.execute("PRAGMA query_only = ON")
     conn = psycopg.connect(DATABASE_URL, connect_timeout=20)
+    source = None
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -137,6 +172,14 @@ def migrate_sqlite_to_postgres() -> dict:
                 print("[MIGRATION] SQLite уже перенесена ранее — повторный импорт не нужен.")
                 conn.rollback()
                 return {"skipped": True, "reason": "already_completed", "table_counts": completed[0]}
+
+            if not os.path.isfile(DB_PATH):
+                raise RuntimeError(
+                    f"[MIGRATION] Не найден исходный SQLite-файл: {DB_PATH}. "
+                    "Останавливаю запуск, чтобы не создать пустую базу вместо старых данных."
+                )
+            source = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            source.execute("PRAGMA query_only = ON")
 
             target_tables = _target_tables(cur)
             source_tables = _ensure_source_schema(source, cur, target_tables)
@@ -213,5 +256,6 @@ def migrate_sqlite_to_postgres() -> dict:
         conn.rollback()
         raise
     finally:
-        source.close()
+        if source is not None:
+            source.close()
         conn.close()
