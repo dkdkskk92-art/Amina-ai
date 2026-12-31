@@ -675,7 +675,7 @@ async def handle_open_case(request):
                 asyncio.to_thread(give_vip_days, couple_info["user2_id"], prize["vip_days"]),
             )
             res_text = f"👑 VIP на {prize['vip_days']} дней каждому!"
-        return web.json_response({"success": True, "result_text": f"{prize['phrase']}\n{res_text}", "new_balance": get_balance(user_id)})
+        return web.json_response({"success": True, "result_text": f"{prize['phrase']}\n{res_text}", "new_balance": await asyncio.to_thread(get_balance, user_id)})
     cooldown_seconds = case_data["cooldown_vip"] if is_vip else case_data["cooldown_normal"]
     purchased, reason, current_balance, remaining_seconds = await asyncio.to_thread(
         claim_case_purchase, user_id, case_key, price, cooldown_seconds
@@ -693,7 +693,7 @@ async def handle_open_case(request):
         await asyncio.to_thread(add_balance, user_id, msg_amount)
         profit = msg_amount - price
         result_text = f"💰 Выигрыш: +{msg_amount:,} msg\n└─ Профит: {profit:+,} msg"
-    return web.json_response({"success": True, "result_text": result_text, "new_balance": get_balance(user_id)})
+    return web.json_response({"success": True, "result_text": result_text, "new_balance": await asyncio.to_thread(get_balance, user_id)})
 
 async def handle_casino(request):
     init_data = request.headers.get('X-Telegram-Init-Data')
@@ -733,7 +733,7 @@ async def handle_casino(request):
         asyncio.to_thread(increment_stat, user_id, "total_casino_games", 1),
         *([asyncio.to_thread(increment_stat, user_id, "total_casino_losses", bet)] if win_amount == 0 else []),
     )
-    return web.json_response({"success": True, "result": result, "win_amount": win_amount, "mult": mult, "new_balance": get_balance(user_id), "is_jackpot": a == b == c and a == "7️⃣"})
+    return web.json_response({"success": True, "result": result, "win_amount": win_amount, "mult": mult, "new_balance": await asyncio.to_thread(get_balance, user_id), "is_jackpot": a == b == c and a == "7️⃣"})
 
 async def handle_buy_vip(request):
     init_data = request.headers.get('X-Telegram-Init-Data')
@@ -748,7 +748,7 @@ async def handle_buy_vip(request):
     sale_active = new_year_sale_active()
     ok, info = await asyncio.to_thread(buy_vip, user_id, weeks, discount_percent=30 if sale_active else 0)
     if not ok: return web.json_response({"error": info}, status=400)
-    return web.json_response({"success": True, "new_balance": get_balance(user_id)})
+    return web.json_response({"success": True, "new_balance": await asyncio.to_thread(get_balance, user_id)})
 
 async def handle_buy_vip_stars(request):
     init_data = request.headers.get('X-Telegram-Init-Data')
@@ -900,8 +900,8 @@ async def handle_pet(request):
         pet = await asyncio.to_thread(pet_get_active, uid) or pet
         mood = pet[4]
     pid, _, kind, name, mood, *_ = pet
-    xp = pet_xp_get(pid)
-    status = pet_get_status(pid) or {}
+    xp = await asyncio.to_thread(pet_xp_get, pid)
+    status = await asyncio.to_thread(pet_get_status, pid) or {}
     return web.json_response({"pet": {
         "type": kind, "name": name, "mood": mood,
         "needs_name": name.startswith("__pending_"), "rename_price": discounted_price(PET_RENAME_PRICE) if new_year_sale_active() else PET_RENAME_PRICE,
