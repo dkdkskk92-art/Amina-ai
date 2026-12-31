@@ -2447,31 +2447,44 @@ async def cb_rep_vote(callback: CallbackQuery):
 #  ВСПОМОГАТЕЛЬНОЕ
 # =====================================
 
+def _admin_diag(message: Message, event: str, details: str = ""):
+    """Записывает диагностику админ-команд в постоянную папку Bothost."""
+    try:
+        data_dir = os.getenv("DATA_DIR", "/app/data")
+        os.makedirs(data_dir, exist_ok=True)
+        path = os.path.join(data_dir, "admin_commands.log")
+        user = message.from_user
+        user_id = user.id if user else "unknown"
+        command_text = (message.text or message.caption or "").replace("\n", " ")[:300]
+        reply = message.reply_to_message
+        reply_user = getattr(reply, "from_user", None) if reply else None
+        reply_info = (
+            f"reply_user={reply_user.id}:{reply_user.full_name}"
+            if reply_user else ("reply_without_user" if reply else "no_reply")
+        )
+        line = (
+            f"[{datetime.now().isoformat(timespec='seconds')}] {event} "
+            f"user={user_id} chat={message.chat.id} {reply_info} "
+            f"command={command_text!r} {details}\n"
+        )
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(line)
+    except Exception as exc:
+        # Диагностика никогда не должна ломать обработчик команды.
+        print(f"[ADMIN-DIAG-ERROR] {type(exc).__name__}: {exc}")
+
+
 def log_cmd(name: str, message: Message):
     user = message.from_user
-    user_info = f"@{user.username}" if user.username else f"ID: {user.id}"
+    user_info = f"@{user.username}" if user and user.username else (f"ID: {user.id}" if user else "unknown")
     time_str = datetime.now().strftime("%H:%M")
-    print(f"\n[{time_str}] {name} | {user_info} | {user.full_name}")
+    print(f"\\n[{time_str}] {name} | {user_info} | {user.full_name if user else 'unknown'}")
+    _admin_diag(message, "RECEIVED", name)
 
 
-def find_user_id(message: Message, arg: str):
-    if message.reply_to_message and not message.reply_to_message.from_user.is_bot:
-        u = message.reply_to_message.from_user
-        return u.id, u.full_name
-
-    if arg and arg.startswith("@"):
-        uname = arg.lstrip("@")
-        conn = pg()
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT user_id, full_name FROM users WHERE LOWER(username) = LOWER(%s)",
-            (uname,)
-        )
-        row = cur.fetchone()
-        pg_close(conn)
-        if row:
-            return row[0], row[1]
-    return None, None
+def find_user_id(message: Message, arg: str = None):
+    # Единая точка поиска: Reply, @username или внутренний ID.
+    return _find_target_by_arg(message, arg)
 
 
 def _to_int(s):
@@ -2488,25 +2501,16 @@ def _to_int(s):
 
 
 def _parse_user_amount(message: Message, args: list):
-    """Парсит target и amount. Возвращает (target_id, target_name, amount)."""
-    target_arg = None
-    amount_str = None
-
+    """Единый разбор суммы для /addbank и /rembank."""
     if message.reply_to_message:
-        if args:
-            amount_str = args[0]
-        target = message.reply_to_message.from_user
-        if target.is_bot:
-            return None, None, None
-        ensure_user(target)
-        return target.id, target.full_name, _to_int(amount_str)
+        target_arg = None
+        amount_str = args[0] if args else None
     else:
         if len(args) < 2:
             return None, None, None
-        target_arg = args[0]
-        amount_str = args[1]
+        target_arg, amount_str = args[0], args[1]
 
-    target_id, target_name = find_user_id(message, target_arg)
+    target_id, target_name = _find_target_by_arg(message, target_arg)
     return target_id, target_name, _to_int(amount_str)
 
 
@@ -12135,36 +12139,43 @@ async def cb_resetrep_page(callback: CallbackQuery):
 
 def _find_target_by_arg(message: Message, arg: str = None):
     """
-    Универсальный поиск цели.
-    Возвращает (target_id, target_name) или (None, None).
-    Поддерживает: reply, @username, custom_id.
+    Единый поиск цели для административных команд.
+    При Reply всегда приоритет у отправителя исходного сообщения.
+    Без Reply принимает @username или внутренний custom_id.
     """
-    if message.reply_to_message:
-        target = message.reply_to_message.from_user
+    reply = message.reply_to_message
+    if reply is not None:
+        target = getattr(reply, "from_user", None)
         if target is None or target.is_bot:
+            _admin_diag(message, "TARGET_NOT_FOUND", "reply has no human sender")
             return None, None
-        # Пользователь уже определён Telegram-ответом.
-        # Не вызываем ensure_user здесь: регистрация/обновление записи
-        # выполняется безопасно в самом обработчике после проверки аргументов.
         return target.id, target.full_name
-    
-    if arg:
+
+    if not arg:
+        return None, None
+
+    conn = None
+    try:
         conn = pg()
         cur = conn.cursor()
-        
         if arg.isdigit():
-            cur.execute("SELECT user_id, full_name FROM users WHERE custom_id = %s", (int(arg),))
+            cur.execute(
+                "SELECT user_id, full_name FROM users WHERE custom_id = %s",
+                (int(arg),)
+            )
         else:
             uname = arg.lstrip("@")
-            cur.execute("SELECT user_id, full_name FROM users WHERE LOWER(username) = LOWER(%s)", (uname,))
-            
+            cur.execute(
+                "SELECT user_id, full_name FROM users WHERE LOWER(username) = LOWER(%s)",
+                (uname,)
+            )
         row = cur.fetchone()
-        pg_close(conn)
-        
         if row:
             return row[0], row[1]
-    
-    return None, None
+        return None, None
+    finally:
+        if conn is not None:
+            pg_close(conn)
 
 # =====================================
 #  МОДЕРАЦИЯ: /warn, /unwarn, /warnlist
