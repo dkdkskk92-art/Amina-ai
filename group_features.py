@@ -277,10 +277,10 @@ async def cb_statgroup(callback: CallbackQuery):
     if callback.message.chat.id != group_id:
         await callback.answer("Эта статистика относится к другой группе.", show_alert=True)
         return
+    await callback.answer()
     rows = await asyncio.to_thread(_top_members, group_id, period, 20)
     text = f"📊 <b>Топ участников — {_period_label(period)}</b>\n\n{_format_top(rows)}"
     await callback.message.edit_text(text, parse_mode="HTML", reply_markup=_stats_keyboard(group_id))
-    await callback.answer()
 
 def _groups_keyboard(page, groups):
     per_page = 4
