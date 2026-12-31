@@ -81,7 +81,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily, claim_daily_if_available,
     get_daily_streak, set_daily_streak, claim_daily_wheel, is_account_deleted,
-    get_account_deletion_until,
+    get_account_deletion_until, get_message_access_state,
     get_top, get_top_bank, get_user_rank, get_history,
     new_year_sale_active, discounted_price,
     calc_level, get_user_level,
@@ -570,64 +570,8 @@ def get_duel_lock(duel_id: int) -> asyncio.Lock:
     return lock
 
 
-# Тень — юзер не получает ответы от бота 1 час
-_shadow_users: dict[int, float] = {}
-SHADOW_DURATION = 3600  # 1 час
 # { user_id: pet_id } — питомцы, ждущие имени
 _pending_pet_names: dict = {}
-
-DUEL_MIN_BET = 1000
-DUEL_TIMEOUT = 300
-DUEL_TURN_TIMEOUT = 60
-
-# =====================================
-# МИЛДВАРЬ: троллинг
-# =====================================
-class ShadowMiddleware(BaseMiddleware):
-    async def __call__(self, handler, event, data):
-        if not event.from_user or event.from_user.is_bot:
-            return await handler(event, data)
-
-        user_id = event.from_user.id
-        until = _shadow_users.get(user_id)
-
-        print(f"[SHADOW-DEBUG] user={user_id} until={until} now={time.monotonic()} all={_shadow_users}")
-
-        if until:
-            if time.monotonic() < until:
-                try:
-                    await asyncio.to_thread(ensure_user, event.from_user)
-                    add_msg_auto(user_id, 1)
-                    await asyncio.to_thread(increment_stat, user_id, "total_messages", 1)
-                except Exception as e:
-                    print(f"[SHADOW] Ошибка: {e}")
-                return
-            else:
-                _shadow_users.pop(user_id, None)
-
-        return await handler(event, data)
-
-class ShadowCallbackMiddleware(BaseMiddleware):
-    async def __call__(
-        self,
-        handler: Callable[[CallbackQuery, Dict[str, Any]], Awaitable[Any]],
-        event: CallbackQuery,
-        data: Dict[str, Any],
-    ) -> Any:
-        if not event.from_user or event.from_user.is_bot:
-            return await handler(event, data)
-
-        user_id = event.from_user.id
-
-        until = _shadow_users.get(user_id)
-        if until:
-            if time.monotonic() < until:
-                await event.answer()
-                return
-            else:
-                _shadow_users.pop(user_id, None)
-
-        return await handler(event, data)
 
 # =====================================
 #  ФЛАГ БЛОКИРОВКИ ВО ВРЕМЯ /resetmsg
@@ -692,13 +636,25 @@ class BanMiddleware(BaseMiddleware):
         event: Message,
         data: Dict[str, Any],
     ) -> Any:
+        # В личке не выполняем access-state запрос к PostgreSQL.
+        # Регистрация пользователя и проверка удаления остаются в /start.
+        if event.chat.type == "private":
+            return await handler(event, data)
+
         if not event.from_user or event.from_user.is_bot:
             return await handler(event, data)
 
         user = event.from_user
 
-        # PostgreSQL/SQLite-драйвер синхронный: не блокируем asyncio event loop.
-        deleted_until = await asyncio.to_thread(get_account_deletion_until, user.id)
+        # Один сетевой round-trip вместо трёх последовательных обращений.
+        try:
+            user_exists, deleted_until, ban = await asyncio.to_thread(
+                get_message_access_state, user.id, user.username, user.full_name
+            )
+        except Exception as e:
+            print(f"[BAN-MW] Ошибка проверки доступа: {e}")
+            return
+
         if deleted_until:
             if event.text and event.text.lstrip().startswith("/"):
                 if deleted_until == datetime.max:
@@ -709,19 +665,17 @@ class BanMiddleware(BaseMiddleware):
                     hours, minutes = divmod(rem, 3600)[0], (rem % 3600) // 60
                     wait_text = f"{days} дн. {hours} ч. {minutes} мин."
                 await event.answer(
-                    "⛔ <b>Аккаунт удалён</b>\n\n"
+                    "⛔ <b>Аккаунт удалён</b>\\n\\n"
                     f"Повторная регистрация будет доступна через: <b>{wait_text}</b>.",
                     parse_mode="HTML",
                 )
             return
 
-        await asyncio.to_thread(ensure_user, user)
-
-        try:
-            ban = await asyncio.to_thread(get_active_ban, user.id)
-        except Exception as e:
-            print(f"[BAN-MW] Ошибка get_active_ban: {e}")
-            ban = None
+        # Создаём пользователя только при первой встрече, а не на каждом сообщении.
+        if not user_exists:
+            created = await asyncio.to_thread(ensure_user, user)
+            if created is None:
+                return
 
         if ban:
             reason, banned_until, _ = ban
@@ -821,12 +775,10 @@ class ChannelFilterCallbackMiddleware(BaseMiddleware):
 
 dp.message.middleware(ChannelFilterMiddleware())
 dp.message.middleware(BanMiddleware())
-dp.message.middleware(ShadowMiddleware())
 dp.callback_query.middleware(ChannelFilterCallbackMiddleware())
-dp.callback_query.middleware(ShadowCallbackMiddleware())
 dp.message.middleware(ResetLockMiddleware())
 dp.callback_query.middleware(ResetLockMiddleware())
-print("[STARTUP] ChannelFilter + Ban + Shadow middleware подключены")
+print("[STARTUP] ChannelFilter + Ban (groups) + ResetLock middleware подключены")
 
 
 # =========================================================
