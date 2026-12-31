@@ -6014,7 +6014,6 @@ async def cmd_profile(message: Message):
             await message.answer("❌ Профиль бота недоступен.")
             return
         target = reply_user
-        ensure_user_by_id(target.id)
 
     # 2. Если передан аргумент (текст после команды)
     else:
@@ -6035,7 +6034,6 @@ async def cmd_profile(message: Message):
                 target.username = None
                 target.full_name = found_name
                 target.is_bot = False
-                ensure_user_by_id(found_id)
             
             # Если это числовой ID (custom_id)
             elif arg.isdigit():
@@ -6055,7 +6053,6 @@ async def cmd_profile(message: Message):
                 target.full_name = row[1] or f"ID:{arg}"
                 target.username = row[2]
                 target.is_bot = False
-                ensure_user_by_id(target.id)
             
             else:
                 await message.answer("❌ Укажи @username или ID пользователя")
@@ -6066,8 +6063,11 @@ async def cmd_profile(message: Message):
         await message.answer("🤖 Профиль казны скрыт")
         return
 
-    ensure_user_by_id(target.id)
-    text, kb = _build_profile_page(target.id, message.from_user.id, 0)
+    # Внутри _build_profile_page выполняется единственная проверка/создание пользователя.
+    # Выносим синхронные запросы профиля в worker thread, чтобы не блокировать polling.
+    text, kb = await asyncio.to_thread(
+        _build_profile_page, target.id, message.from_user.id, 0
+    )
     if text is None:
         await message.answer("❌ Профиль не найден")
         return
