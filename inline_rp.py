@@ -145,6 +145,11 @@ def install_inline_rp(dp, bot):
         sender = query.from_user
         lower = raw.lower().replace("ё", "е")
 
+        # Пустой inline-запрос не содержит строк для разбора.
+        if not raw:
+            await query.answer([], cache_time=0, is_personal=True)
+            return
+
         # Новый формат: свободный текст + получатель последним аргументом.
         # Примеры: "Привет! @username" или "Привет! 123456789".
         suffix = raw.rsplit(maxsplit=1)
