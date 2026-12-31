@@ -36,12 +36,13 @@ def _convert_create_table(ddl: str) -> str:
     if not ddl:
         raise RuntimeError("В SQLite найдена таблица без SQL-описания")
     ddl = re.sub(
-        r"\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b",
+        r"\bINTEGER PRIMARY KEY\b",
         "BIGSERIAL PRIMARY KEY",
         ddl,
         flags=re.IGNORECASE,
     )
     ddl = re.sub(r"\bAUTOINCREMENT\b", "", ddl, flags=re.IGNORECASE)
+    ddl = re.sub(r"\bCOLLATE\s+NOCASE\b", "", ddl, flags=re.IGNORECASE)
     ddl = re.sub(r"\bINTEGER\b", "BIGINT", ddl, flags=re.IGNORECASE)
     ddl = re.sub(r"\bREAL\b", "DOUBLE PRECISION", ddl, flags=re.IGNORECASE)
     ddl = re.sub(r"\bBLOB\b", "BYTEA", ddl, flags=re.IGNORECASE)
