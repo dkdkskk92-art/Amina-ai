@@ -4750,13 +4750,11 @@ async def cmd_setid(message: Message):
     target_name = None
 
     if message.reply_to_message:
-        target = message.reply_to_message.from_user
-        if target.is_bot:
-            await message.answer("❌ Нельзя менять ID боту")
+        target_id, target_name = _find_target_by_arg(message)
+        if target_id is None:
+            await message.answer("❌ В ответном сообщении не удалось определить обычного пользователя")
             return
-        target_id = target.id
-        target_name = target.full_name
-        ensure_user(target)
+        ensure_user_by_id(target_id)
     else:
         conn = pg()
         cur = conn.cursor()
@@ -12149,6 +12147,7 @@ def _find_target_by_arg(message: Message, arg: str = None):
         if target is None or target.is_bot:
             _admin_diag(message, "TARGET_NOT_FOUND", "reply has no human sender")
             return None, None
+        _admin_diag(message, "TARGET_RESOLVED", f"target={target.id} name={target.full_name!r}")
         return target.id, target.full_name
 
     if not arg:
@@ -12171,7 +12170,9 @@ def _find_target_by_arg(message: Message, arg: str = None):
             )
         row = cur.fetchone()
         if row:
+            _admin_diag(message, "TARGET_RESOLVED", f"target={row[0]} name={row[1]!r}")
             return row[0], row[1]
+        _admin_diag(message, "TARGET_NOT_FOUND", f"argument={arg!r}")
         return None, None
     finally:
         if conn is not None:
