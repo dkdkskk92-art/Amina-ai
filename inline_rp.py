@@ -156,8 +156,17 @@ def install_inline_rp(dp, bot):
         if len(suffix) == 2 and (suffix[-1].startswith("@") or (suffix[-1].isascii() and suffix[-1].isdigit())):
             candidate = suffix[-1]
             body = suffix[0].strip()
+            # Если текст перед @username/ID начинается с РП-команды,
+            # это адресат РП-действия, а не получатель скрытого сообщения.
             rp_names = {a[0].replace("ё", "е") for a in ACTIONS}
-            if body and lower not in rp_names:
+            body_lower = body.lower().replace("ё", "е")
+            is_rp_action = any(
+                body_lower == name
+                or body_lower.startswith(name + " ")
+                or body_lower.startswith(name + "|")
+                for name in rp_names
+            )
+            if body and not is_rp_action:
                 recipient = _recipient(candidate)
                 if not recipient:
                     await query.answer([_article("secret_not_found", "⚠️ Получатель не найден",
