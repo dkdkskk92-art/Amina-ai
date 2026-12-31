@@ -16,5 +16,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
       - name: Compile changed bot modules
-        run: python -m py_compile air.py database.py group_features.py
+        run: python -m py_compile air.py database.py group_features.py inline_rp.py postgres_migration.py run.py api.py
+      - name: Import database modules
+        run: python -c "import database; import postgres_migration"
+
+  migration-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: amina_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d amina_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      AminaDatabase: postgresql://postgres:postgres@localhost:5432/amina_test
+      DB_PATH: /tmp/game.sqlite3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
+      - name: Test SQLite to PostgreSQL migration
+        run: python tests/postgres_migration_smoke.py

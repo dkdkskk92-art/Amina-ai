@@ -5,18 +5,25 @@ import os
 from aiohttp import web
 
 from database import init_db, treasury_ensure
+from postgres_migration import migrate_sqlite_to_postgres, preflight_postgres_migration
 
 
 async def main():
-    print("[START] Подготовка общей SQLite-базы...")
+    print("[START] Проверка PostgreSQL перед запуском...")
+    preflight_postgres_migration()
+    print("[START] Подготовка базы данных...")
     init_db()
-    treasury_ensure()
 
-    # Импорт air регистрирует игровые обработчики.
-    # API создаёт счета, а единые обработчики платежей зарегистрированы в air.py.
+    # Импорт регистрирует все дополнительные таблицы (группы, inline-РП, идеи).
     import air
     from air import bot, dp
     from api import app
+
+    # Перенос выполняется до создания казны и до запуска обработчиков.
+    migration = migrate_sqlite_to_postgres()
+    if not migration.get("skipped"):
+        print(f"[START] PostgreSQL migration complete: {migration['tables']} tables, {migration['rows']} rows.")
+    treasury_ensure()
 
     runner = web.AppRunner(app)
     await runner.setup()

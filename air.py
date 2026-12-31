@@ -76,7 +76,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     clear_bot_soon,
     get_all_user_ids,
     get_case_cooldown, set_case_cooldown, clear_case_cooldown, claim_case_cooldown_if_available, claim_case_purchase,
-    DB_PATH, backup_database, get_conn, release_conn,
+    DB_PATH, DATABASE_URL, backup_database, get_conn, release_conn,
     init_db, ensure_user, get_user, get_user_by_custom_id, change_balance, add_msg, set_balance,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily, claim_daily_if_available,
@@ -121,9 +121,10 @@ OWNER_IDS = {7564741700}
 # =====================================
 
 def pg():
-    """Совместимое имя для существующих обработчиков; использует SQLite-файл."""
+    """Совместимое имя для существующих обработчиков."""
     conn = get_conn()
-    conn.isolation_level = None
+    if hasattr(conn, "isolation_level"):
+        conn.isolation_level = None
     return conn
 
 def pg_close(conn):
@@ -4213,8 +4214,8 @@ def _idea_db_init():
     try:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS user_ideas (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
                 custom_id INTEGER,
                 username TEXT,
                 user_link TEXT NOT NULL,
@@ -4236,10 +4237,10 @@ def _idea_create_draft(user_id: int, custom_id: int, username: str, user_link: s
         cur = conn.cursor()
         cur.execute(
             "INSERT INTO user_ideas (user_id, custom_id, username, user_link, idea_text, created_at, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'draft')",
+            "VALUES (%s, %s, %s, %s, %s, %s, 'draft') RETURNING id",
             (user_id, custom_id, username, user_link, idea_text, created_at),
         )
-        idea_id = cur.lastrowid
+        idea_id = cur.fetchone()[0]
         conn.commit()
         return int(idea_id)
     finally:
@@ -4253,7 +4254,7 @@ def _idea_get(idea_id: int):
         cur = conn.cursor()
         cur.execute(
             "SELECT id, user_id, custom_id, username, user_link, idea_text, created_at, status "
-            "FROM user_ideas WHERE id = ?",
+            "FROM user_ideas WHERE id = %s",
             (idea_id,),
         )
         return cur.fetchone()
@@ -4267,7 +4268,7 @@ def _idea_set_status(idea_id: int, expected_status: str, new_status: str) -> boo
     try:
         cur = conn.cursor()
         cur.execute(
-            "UPDATE user_ideas SET status = ? WHERE id = ? AND status = ?",
+            "UPDATE user_ideas SET status = %s WHERE id = %s AND status = %s",
             (new_status, idea_id, expected_status),
         )
         conn.commit()
@@ -9395,7 +9396,7 @@ async def cmd_rob(message: Message):
         cur = conn.cursor()
         
         if target_arg.isdigit():
-            cur.execute("SELECT user_id, full_name FROM users WHERE custom_id = ?", (int(target_arg),))
+            cur.execute("SELECT user_id, full_name FROM users WHERE custom_id = %s", (int(target_arg),))
         else:
             uname = target_arg.lstrip("@")
             cur.execute("SELECT user_id, full_name FROM users WHERE LOWER(username) = LOWER(%s)", (uname,))
@@ -14166,8 +14167,11 @@ async def cmd_status(message: Message):
 
     # ─── Размер локальной SQLite-базы ───
     try:
-        db_bytes = os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0
-        db_text = f"{db_bytes / (1024 * 1024):.2f} МБ"
+        if DATABASE_URL:
+            db_text = "PostgreSQL (общая база)"
+        else:
+            db_bytes = os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0
+            db_text = f"{db_bytes / (1024 * 1024):.2f} МБ"
     except Exception:
         db_text = "?"
 

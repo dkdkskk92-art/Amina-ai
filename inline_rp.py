@@ -50,8 +50,8 @@ def _init():
     conn = get_conn()
     try:
         conn.execute("""CREATE TABLE IF NOT EXISTS inline_messages (
-            token TEXT PRIMARY KEY, kind TEXT NOT NULL, sender_id INTEGER NOT NULL,
-            sender_name TEXT NOT NULL, recipient_id INTEGER, body TEXT NOT NULL,
+            token TEXT PRIMARY KEY, kind TEXT NOT NULL, sender_id BIGINT NOT NULL,
+            sender_name TEXT NOT NULL, recipient_id BIGINT, body TEXT NOT NULL,
             action_id INTEGER, completed INTEGER NOT NULL DEFAULT 0
         )""")
         conn.commit()
@@ -64,7 +64,7 @@ def _save(kind, sender, recipient_id, body, action_id=None):
     conn = get_conn()
     try:
         conn.execute(
-            "INSERT INTO inline_messages (token,kind,sender_id,sender_name,recipient_id,body,action_id) VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO inline_messages (token,kind,sender_id,sender_name,recipient_id,body,action_id) VALUES (%s,%s,%s,%s,%s,%s,%s)",
             (token, kind, sender.id, sender.full_name, recipient_id, body, action_id),
         )
         conn.commit()
@@ -77,7 +77,7 @@ def _load(token):
     conn = get_conn()
     try:
         return conn.execute(
-            "SELECT kind,sender_id,sender_name,recipient_id,body,action_id,completed FROM inline_messages WHERE token=?",
+            "SELECT kind,sender_id,sender_name,recipient_id,body,action_id,completed FROM inline_messages WHERE token=%s",
             (token,),
         ).fetchone()
     finally:
@@ -87,7 +87,7 @@ def _load(token):
 def _finish(token):
     conn = get_conn()
     try:
-        conn.execute("UPDATE inline_messages SET completed=1 WHERE token=?", (token,))
+        conn.execute("UPDATE inline_messages SET completed=1 WHERE token=%s", (token,))
         conn.commit()
     finally:
         release_conn(conn)
@@ -105,7 +105,7 @@ def _recipient(spec):
         conn = get_conn()
         try:
             row = conn.execute(
-                "SELECT user_id,full_name,username FROM users WHERE lower(username)=lower(?)",
+                "SELECT user_id,full_name,username FROM users WHERE lower(username)=lower(%s)",
                 (spec[1:],),
             ).fetchone()
         finally:
@@ -118,7 +118,7 @@ def _recipient(spec):
         conn = get_conn()
         try:
             return conn.execute(
-                "SELECT user_id,full_name,username FROM users WHERE user_id=?", (int(value),)
+                "SELECT user_id,full_name,username FROM users WHERE user_id=%s", (int(value),)
             ).fetchone()
         finally:
             release_conn(conn)

@@ -5,6 +5,11 @@ import os
 import re
 import sqlite3
 
+try:
+    import psycopg
+except ImportError:
+    psycopg = None
+
 # Новогодняя акция: 28.12.2026 00:00 — 04.01.2027 00:00 по Красноярску.
 NEW_YEAR_TZ = ZoneInfo("Asia/Krasnoyarsk")
 NEW_YEAR_SALE_START = datetime(2026, 12, 28, 0, 0, tzinfo=NEW_YEAR_TZ)
@@ -28,8 +33,13 @@ def discounted_price(amount: int, percent: int = NEW_YEAR_DISCOUNT_PERCENT, mini
     return max(minimum, (amount * (100 - percent) + 50) // 100)
 
 
-# Единая файловая SQLite-база для бота и мини-приложения.
+# PostgreSQL включается общей переменной Bothost; SQLite остаётся источником миграции/резервом.
+DATABASE_URL = os.getenv("AminaDatabase", "").strip()
 DB_PATH = os.path.abspath(os.getenv("DB_PATH", "/app/data/game.sqlite3"))
+DB_INTEGRITY_ERRORS = (
+    (sqlite3.IntegrityError, psycopg.IntegrityError)
+    if psycopg is not None else (sqlite3.IntegrityError,)
+)
 
 
 class SQLiteCursor(sqlite3.Cursor):
@@ -61,7 +71,12 @@ class SQLiteConnection(sqlite3.Connection):
 
 
 def get_conn():
-    """Открывает соединение с общей файловой базой."""
+    """Открывает PostgreSQL при наличии AminaDatabase, иначе локальную SQLite."""
+    if DATABASE_URL:
+        if psycopg is None:
+            raise RuntimeError("Для PostgreSQL установи пакет psycopg[binary].")
+        return psycopg.connect(DATABASE_URL, connect_timeout=20)
+
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(
         DB_PATH, timeout=30, check_same_thread=False, factory=SQLiteConnection
@@ -73,20 +88,105 @@ def get_conn():
     return conn
 
 
+def begin_write(conn, cur):
+    """Начинает сериализованную write-транзакцию на обеих СУБД."""
+    if DATABASE_URL:
+        cur.execute("SELECT pg_advisory_xact_lock(7564741700)")
+    else:
+        cur.execute("BEGIN IMMEDIATE")
+
+
 def release_conn(conn):
     """Откатывает незавершённую транзакцию и закрывает соединение."""
     try:
         if conn is not None:
-            if conn.in_transaction:
+            try:
                 conn.rollback()
+            except Exception:
+                pass
             conn.close()
     except Exception:
         pass
 
 
 def backup_database(destination):
-    """Создаёт согласованную резервную копию SQLite при активной работе."""
+    """Создаёт SQLite-снимок активной базы для существующего механизма бэкапов."""
     os.makedirs(os.path.dirname(os.path.abspath(destination)), exist_ok=True)
+
+    if DATABASE_URL:
+        if os.path.exists(destination):
+            os.remove(destination)
+        source = get_conn()
+        target = sqlite3.connect(destination)
+        try:
+            cur = source.cursor()
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema=current_schema() AND table_type='BASE TABLE' "
+                "AND table_name <> 'amina_migrations' ORDER BY table_name"
+            )
+            tables = [row[0] for row in cur.fetchall()]
+            for table in tables:
+                cur.execute(
+                    "SELECT column_name, data_type FROM information_schema.columns "
+                    "WHERE table_schema=current_schema() AND table_name=%s "
+                    "ORDER BY ordinal_position",
+                    (table,),
+                )
+                columns = cur.fetchall()
+                if not columns:
+                    continue
+
+                def sqlite_type(data_type):
+                    if data_type in ("smallint", "integer", "bigint", "boolean"):
+                        return "INTEGER"
+                    if data_type in ("real", "double precision", "numeric"):
+                        return "REAL"
+                    if data_type == "bytea":
+                        return "BLOB"
+                    return "TEXT"
+
+                quoted_table = '"' + table.replace('"', '""') + '"'
+                quoted_columns = [
+                    '"' + col[0].replace('"', '""') + '"' for col in columns
+                ]
+                target.execute(
+                    "CREATE TABLE " + quoted_table + " (" +
+                    ", ".join(
+                        name + " " + sqlite_type(data_type)
+                        for name, (_, data_type) in zip(quoted_columns, columns)
+                    ) + ")"
+                )
+                cur.execute("SELECT * FROM " + quoted_table)
+                insert_sql = (
+                    "INSERT INTO " + quoted_table + " (" +
+                    ", ".join(quoted_columns) + ") VALUES (" +
+                    ", ".join("?" for _ in columns) + ")"
+                )
+                while True:
+                    rows = cur.fetchmany(1000)
+                    if not rows:
+                        break
+                    normalized = []
+                    for row in rows:
+                        values = []
+                        for value in row:
+                            if isinstance(value, memoryview):
+                                value = value.tobytes()
+                            elif isinstance(value, (dict, list)):
+                                import json
+                                value = json.dumps(value, ensure_ascii=False)
+                            elif isinstance(value, bool):
+                                value = int(value)
+                            values.append(value)
+                        normalized.append(tuple(values))
+                    target.executemany(insert_sql, normalized)
+            target.commit()
+        finally:
+            target.close()
+            release_conn(source)
+        return
+
     source = get_conn()
     target = sqlite3.connect(destination)
     try:
@@ -499,7 +599,7 @@ def ensure_user(user) -> dict:
     try:
         cur = conn.cursor()
         # Блокируем конкурирующие регистрации до чтения MAX(custom_id).
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT deleted_at FROM deleted_accounts WHERE user_id = %s",
             (user.id,),
@@ -635,8 +735,8 @@ def process_star_payment(user_id: int, stars: int, telegram_charge_id: str, prov
     conn = get_conn()
     cur = conn.cursor()
     try:
-        cur.execute('INSERT INTO payments (user_id, stars_amount, msg_amount, telegram_charge_id, provider_charge_id, created_at) VALUES (%s, %s, 0, %s, %s, %s)', (user_id, stars, telegram_charge_id, provider_charge_id or '', datetime.now().isoformat()))
-        payment_id = cur.lastrowid
+        cur.execute('INSERT INTO payments (user_id, stars_amount, msg_amount, telegram_charge_id, provider_charge_id, created_at) VALUES (%s, %s, 0, %s, %s, %s) RETURNING id', (user_id, stars, telegram_charge_id, provider_charge_id or '', datetime.now().isoformat()))
+        payment_id = cur.fetchone()[0]
         result = {'ok': True, 'duplicate': False, 'balance': None, 'vip_until': None, 'payment_code': None}
         if reward_type in ('msg', 'lcase_msg'):
             amount = int(reward_value)
@@ -679,7 +779,7 @@ def process_star_payment(user_id: int, stars: int, telegram_charge_id: str, prov
             cur.execute('INSERT INTO case_cooldowns (user_id, case_type, last_open) VALUES (%s, %s, %s) ON CONFLICT (user_id, case_type) DO UPDATE SET last_open = EXCLUDED.last_open', (user_id, 'lcase', now_text))
         conn.commit()
         return result
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         conn.rollback()
         return {'ok': False, 'duplicate': True, 'error': 'duplicate_charge'}
     except Exception as e:
@@ -822,7 +922,7 @@ def try_spend_balance(user_id: int, amount: int) -> tuple:
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
             (user_id, user_id),
@@ -873,7 +973,7 @@ def claim_case_purchase(user_id: int, case_type: str, price: int, cooldown_secon
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         now = datetime.now()
 
         if cooldown_seconds is not None:
@@ -1072,7 +1172,7 @@ def buy_vip(user_id: int, weeks: int, discount_percent: int = 0) -> tuple:
     cur = conn.cursor()
     try:
         # Сериализуем одновременные покупки: нельзя потерять добавленные дни VIP.
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
 
         # Получаем текущий vip_until
         cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
@@ -1196,7 +1296,7 @@ def give_vip_days(user_id: int, days: int):
     """Выдаёт VIP на N дней с защитой от параллельного начисления."""
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("BEGIN IMMEDIATE")
+    begin_write(conn, cur)
     cur.execute("SELECT vip_until FROM users WHERE user_id = %s", (user_id,))
     row = cur.fetchone()
     if not row:
@@ -1355,7 +1455,7 @@ def claim_daily_wheel(user_id: int, prize_type: str, value: int, streak: int, co
     conn = get_conn()
     cur = conn.cursor()
     try:
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute("UPDATE users SET last_daily = %s, daily_streak = %s WHERE user_id = %s AND (last_daily IS NULL OR last_daily <= %s)", (now.isoformat(), streak, user_id, cutoff))
         if cur.rowcount != 1:
             conn.rollback()
@@ -2438,13 +2538,13 @@ def add_shop_item(name: str, price: int, effect_type: str,
     cur.execute(
         "INSERT INTO shop_items "
         "(name, price, effect_type, duration_hours, limit_total, limit_per_user, visible_to, sold_count, created_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, 0, %s)",
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, 0, %s) RETURNING id",
         (name, price, effect_type, duration_hours,
          limit_total, limit_per_user, visible_to,
          datetime.now().isoformat())
     )
+    item_id = cur.fetchone()[0]
     conn.commit()
-    item_id = cur.lastrowid
     release_conn(conn)
     return item_id
 
@@ -2549,7 +2649,7 @@ def add_access(user_id: int, level: str, added_by: int) -> bool:
         )
         conn.commit()
         result = True
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         result = False
     release_conn(conn)
     return result
@@ -2620,11 +2720,11 @@ def add_warn(user_id: int, reason: str, warned_by: int) -> int:
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO warns (user_id, reason, warned_by, warned_at) "
-        "VALUES (%s, %s, %s, %s)",
+        "VALUES (%s, %s, %s, %s) RETURNING id",
         (user_id, reason, warned_by, now)
     )
+    warn_id = cur.fetchone()[0]
     conn.commit()
-    warn_id = cur.lastrowid
     release_conn(conn)
     return warn_id
 
@@ -2727,7 +2827,7 @@ def claim_case_cooldown_if_available(user_id: int, case_type: str, cooldown_seco
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT last_open FROM case_cooldowns WHERE user_id = %s AND case_type = %s",
             (user_id, case_type),
@@ -2836,7 +2936,7 @@ def marry_users(user1_id: int, user2_id: int) -> tuple:
 
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("BEGIN IMMEDIATE")
+    begin_write(conn, cur)
 
     # Уже в браке?
     cur.execute(
@@ -2904,7 +3004,7 @@ def divorce_users(user_id: int) -> tuple:
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT id, user1_id, user2_id, balance FROM marriages "
             "WHERE user1_id = %s OR user2_id = %s LIMIT 1",
@@ -3044,11 +3144,11 @@ def duel_create(challenger_id: int, opponent_id: int, bet: int) -> int:
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO duels (challenger_id, opponent_id, bet, status, created_at, updated_at) "
-        "VALUES (%s, %s, %s, 'pending', %s, %s)",
+        "VALUES (%s, %s, %s, 'pending', %s, %s) RETURNING id",
         (challenger_id, opponent_id, bet, datetime.now().isoformat(), datetime.now().isoformat())
     )
+    duel_id = cur.fetchone()[0]
     conn.commit()
-    duel_id = cur.lastrowid
     release_conn(conn)
     return duel_id
 
@@ -3226,7 +3326,7 @@ def unlock_achievement(user_id: int, ach_id: str) -> bool:
         )
         conn.commit()
         result = True
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         result = False
     release_conn(conn)
     return result
@@ -3386,13 +3486,13 @@ def ttt_create(player_x_id: int, player_o_id: int, bet: int) -> int:
     cur.execute(
         "INSERT INTO tictactoe "
         "(player_x_id, player_o_id, bet, board, turn_id, status, created_at, last_move_at) "
-        "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s)",
+        "VALUES (%s, %s, %s, %s, %s, 'pending', %s, %s) RETURNING id",
         (player_x_id, player_o_id, bet,
          "---------", player_x_id,
          datetime.now().isoformat(), datetime.now().isoformat())
     )
+    game_id = cur.fetchone()[0]
     conn.commit()
-    game_id = cur.lastrowid
     release_conn(conn)
     return game_id
 
@@ -3761,7 +3861,7 @@ def promo_create(code: str, reward_type: str, reward_value: int, max_uses: int =
         )
         conn.commit()
         return True
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         return False
     finally:
         release_conn(conn)
@@ -4061,12 +4161,13 @@ def pet_add(user_id: int, pet_type: str, pet_name: str) -> int:
         cur.execute(
             "INSERT INTO user_pets "
             "(user_id, pet_type, pet_name, mood, fed_at, created_at, is_active, death_notified) "
-            "VALUES (%s, %s, %s, 100, %s, %s, %s, 0)",
+            "VALUES (%s, %s, %s, 100, %s, %s, %s, 0) RETURNING id",
             (user_id, pet_type, pet_name.strip(), now, now, is_active)
         )
+        pet_id = cur.fetchone()[0]
         conn.commit()
-        return cur.lastrowid
-    except sqlite3.IntegrityError:
+        return pet_id
+    except DB_INTEGRITY_ERRORS:
         return 0
     except Exception as e:
         print(f"[DB] pet_add error: {e}")
@@ -4150,7 +4251,7 @@ def pet_rename(pet_id: int, new_name: str) -> bool:
         )
         conn.commit()
         return cur.rowcount > 0
-    except sqlite3.IntegrityError:
+    except DB_INTEGRITY_ERRORS:
         return False
     finally:
         release_conn(conn)
@@ -4636,7 +4737,7 @@ def wedding_case_claim_if_available(user_id: int, cooldown_hours: int = 24) -> b
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute("BEGIN IMMEDIATE")
+        begin_write(conn, cur)
         cur.execute(
             "SELECT id FROM marriages WHERE user1_id = %s OR user2_id = %s LIMIT 1",
             (user_id, user_id),
@@ -4895,7 +4996,7 @@ def admin_set_custom_id(user_id: int, new_custom_id: int) -> tuple:
 def pet_xp_get(pet_id: int) -> int:
     conn = get_conn()
     try:
-        row = conn.cursor().execute("SELECT xp FROM pet_progress WHERE pet_id = ?", (pet_id,)).fetchone()
+        row = conn.cursor().execute("SELECT xp FROM pet_progress WHERE pet_id = %s", (pet_id,)).fetchone()
         return row[0] if row else 0
     finally:
         release_conn(conn)
@@ -4905,7 +5006,7 @@ def pet_xp_add(pet_id: int, amount: int = 10):
     conn = get_conn()
     try:
         conn.cursor().execute(
-            "INSERT INTO pet_progress (pet_id, xp) VALUES (?, ?) "
+            "INSERT INTO pet_progress (pet_id, xp) VALUES (%s, %s) "
             "ON CONFLICT(pet_id) DO UPDATE SET xp = xp + excluded.xp",
             (pet_id, amount),
         )

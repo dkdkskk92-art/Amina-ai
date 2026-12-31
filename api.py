@@ -32,7 +32,8 @@ from database import (
 def pg():
     """Контекстное соединение с той же SQLite-базой, что использует основной бот."""
     conn = get_conn()
-    conn.isolation_level = None
+    if hasattr(conn, "isolation_level"):
+        conn.isolation_level = None
     try:
         yield conn
     finally:
