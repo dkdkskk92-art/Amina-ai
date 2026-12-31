@@ -542,19 +542,28 @@ async def handle_get_top(request):
                 if BOT_TREASURY_ID in (u1, u2): continue
                 data1, data2 = await asyncio.gather(asyncio.to_thread(get_user, u1), asyncio.to_thread(get_user, u2))
                 if not data1 or not data2: continue
-                name1, cid1 = fmt_name(data1)
-                name2, _ = fmt_name(data2)
+                (name1, cid1), (name2, _) = await asyncio.gather(
+                    asyncio.to_thread(fmt_name, data1),
+                    asyncio.to_thread(fmt_name, data2),
+                )
                 display = f"{name1} 💍 {name2}"
-                hide1 = is_hide_balance_active(u1); hide2 = is_hide_balance_active(u2)
+                hide1, hide2 = await asyncio.gather(
+                    asyncio.to_thread(is_hide_balance_active, u1),
+                    asyncio.to_thread(is_hide_balance_active, u2),
+                )
                 balance_text = f"{balance:,}" if not (hide1 or hide2) else "▒▒▒▒▒"
-                items.append({"balance": balance, "display": display, "display_balance": balance_text, "uid_for_avatar": u1, "custom_id": cid1, "user_id": u1, "vip": (await asyncio.gather(asyncio.to_thread(is_vip_active, u1), asyncio.to_thread(is_vip_active, u2)))[0] or (await asyncio.to_thread(is_vip_active, u2))})
+                vip1, vip2 = await asyncio.gather(
+                    asyncio.to_thread(is_vip_active, u1),
+                    asyncio.to_thread(is_vip_active, u2),
+                )
+                items.append({"balance": balance, "display": display, "display_balance": balance_text, "uid_for_avatar": u1, "custom_id": cid1, "user_id": u1, "vip": vip1 or vip2})
             except: continue
         for uid, balance in singles:
             try:
                 data = await asyncio.to_thread(get_user, uid)
                 if not data: continue
-                name, cid = fmt_name(data)
-                hide = is_hide_balance_active(uid)
+                name, cid = await asyncio.to_thread(fmt_name, data)
+                hide = await asyncio.to_thread(is_hide_balance_active, uid)
                 balance_text = f"{balance:,}" if not hide else "▒▒▒▒▒"
                 items.append({"balance": balance, "display": name, "display_balance": balance_text, "uid_for_avatar": uid, "custom_id": cid, "user_id": uid, "vip": await asyncio.to_thread(is_vip_active, uid)})
             except: continue
