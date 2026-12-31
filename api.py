@@ -1,3 +1,4 @@
+import asyncio
 # api.py — HTTP API мини-приложения; Telegram polling общий с air.py
 import os
 import json
@@ -386,27 +387,30 @@ async def handle_get_profile(request):
     user_data = validate_init_data(init_data)
     if not user_data: return web.json_response({"error": "Invalid signature"}, status=403)
     user_id = user_data['id']
-    user_row = get_user(user_id)
+    (user_row, balance, lvl, vip, rank, rep, streak, bank, spouse_id, last_daily) = await asyncio.gather(
+        asyncio.to_thread(get_user, user_id),
+        asyncio.to_thread(get_balance, user_id),
+        asyncio.to_thread(get_user_level, user_id),
+        asyncio.to_thread(is_vip_active, user_id),
+        asyncio.to_thread(get_user_rank, user_id),
+        asyncio.to_thread(get_reputation, user_id),
+        asyncio.to_thread(get_daily_streak, user_id),
+        asyncio.to_thread(bank_get, user_id),
+        asyncio.to_thread(get_spouse, user_id),
+        asyncio.to_thread(get_last_daily, user_id),
+    )
     if not user_row: return web.json_response({"error": "User not found"}, status=404)
-    balance = get_balance(user_id)
-    lvl = get_user_level(user_id)
-    vip = is_vip_active(user_id)
-    rank = get_user_rank(user_id)
-    rep = get_reputation(user_id)
-    streak = get_daily_streak(user_id)
-    bank_balance = bank_get(user_id)['balance']
+    bank_balance = bank['balance']
     vip_days = None
     if user_row[4]:
         try:
             until = datetime.fromisoformat(user_row[4])
             if until > datetime.now(): vip_days = max(1, (int((until - datetime.now()).total_seconds()) + 86399) // 86400)
         except ValueError: pass
-    spouse_id = get_spouse(user_id)
     spouse_name = None
     if spouse_id:
-        spouse_data = get_user(spouse_id)
+        spouse_data = await asyncio.to_thread(get_user, spouse_id)
         if spouse_data: spouse_name = spouse_data[2] or f"@{spouse_data[1]}"
-    last_daily = get_last_daily(user_id)
     daily_available = True
     hours_left = 0
     if last_daily:
@@ -432,8 +436,10 @@ async def handle_spin_wheel(request):
         return web.json_response({"error": "Auth error"}, status=403)
     user_id = user_data['id']
 
-    last_daily = get_last_daily(user_id)
-    current_streak = get_daily_streak(user_id)
+    last_daily, current_streak = await asyncio.gather(
+        asyncio.to_thread(get_last_daily, user_id),
+        asyncio.to_thread(get_daily_streak, user_id),
+    )
     if last_daily:
         try:
             last_dt = datetime.fromisoformat(last_daily)
@@ -446,7 +452,7 @@ async def handle_spin_wheel(request):
             current_streak = 0
 
     new_streak = current_streak + 1
-    vip = is_vip_active(user_id)
+    vip = await asyncio.to_thread(is_vip_active, user_id)
     is_bonus_day = new_streak >= 7
 
     if is_bonus_day:
@@ -495,7 +501,7 @@ async def handle_spin_wheel(request):
         "success": True,
         "prize": chosen,
         "msg": msg,
-        "new_balance": get_balance(user_id),
+        "new_balance": await asyncio.to_thread(get_balance, user_id),
         "streak": 7 if is_bonus_day else new_streak,
     })
 
@@ -589,10 +595,10 @@ async def handle_open_case(request):
     case_data = CASES[case_key]
     price = discounted_price(case_data["price"]) if new_year_sale_active() else case_data["price"]
     is_wedding_case = case_data.get("is_wedding_case", False)
-    is_vip = is_vip_active(user_id)
+    is_vip = await asyncio.to_thread(is_vip_active, user_id)
 
     if case_key == "lcase":
-        last_open = get_case_cooldown(user_id, case_key)
+        last_open = await asyncio.to_thread(get_case_cooldown, user_id, case_key)
         if last_open:
             try:
                 last_dt = datetime.fromisoformat(last_open)
@@ -625,55 +631,57 @@ async def handle_open_case(request):
     if case_data.get("vip_only") and not is_vip: return web.json_response({"error": "👑 Только для VIP!"}, status=403)
     if case_data.get("is_pet_case"):
         from air import PET_COMMON_CASE, PET_RARE_CASE
-        if pet_count(user_id) >= 1:
+        if await asyncio.to_thread(pet_count, user_id) >= 1:
             return web.json_response({"error": "У тебя уже есть питомец"}, status=400)
         pool = PET_COMMON_CASE if case_data["pet_pool"] == "common" else PET_RARE_CASE
         kind = random.choices(list(pool), weights=list(pool.values()), k=1)[0]
-        spent, balance = try_spend_balance(user_id, price)
+        spent, balance = await asyncio.to_thread(try_spend_balance, user_id, price)
         if not spent:
             return web.json_response({"error": "Недостаточно msg"}, status=400)
         temp_name = f"__pending_{user_id}_{int(datetime.now().timestamp())}"
         try:
-            pet_id = pet_add(user_id, kind, temp_name)
+            pet_id = await asyncio.to_thread(pet_add, user_id, kind, temp_name)
         except Exception:
             pet_id = 0
         if not pet_id:
-            add_balance(user_id, price)
-            log_transaction(user_id, user_id, price, "pet_case_refund")
+            await asyncio.to_thread(add_balance, user_id, price)
+            await asyncio.to_thread(log_transaction, user_id, user_id, price, "pet_case_refund")
             return web.json_response({"error": "Не удалось создать питомца. Msg возвращены."}, status=400)
-        log_transaction(user_id, user_id, -price, "pet_case")
+        await asyncio.to_thread(log_transaction, user_id, user_id, -price, "pet_case")
         emoji, name, _ = PET_TYPES[kind]
         return web.json_response({"success": True, "result_text": f"🐾 Твой питомец: {emoji} {name}. Назови его командой /petname в боте.", "new_balance": get_balance(user_id)})
     if is_wedding_case:
-        couple_info = get_couple_info(user_id)
+        couple_info = await asyncio.to_thread(get_couple_info, user_id)
         if not couple_info.get("ok"): return web.json_response({"error": "❌ Только для пар!"}, status=403)
-        if not wedding_case_claim_if_available(user_id, cooldown_hours=24):
+        if not await asyncio.to_thread(wedding_case_claim_if_available, user_id, cooldown_hours=24):
             return web.json_response({"error": "⏳ Свадебный кейс уже открыт или на перезарядке"}, status=400)
         prize = _roll_wedding_prize()
         if prize["kind"] == "msg":
-            add_balance(couple_info["user1_id"], prize["amount"])
-            log_transaction(BOT_TREASURY_ID, couple_info["user1_id"], prize["amount"], "wedding_case_msg")
+            await asyncio.to_thread(add_balance, couple_info["user1_id"], prize["amount"])
+            await asyncio.to_thread(log_transaction, BOT_TREASURY_ID, couple_info["user1_id"], prize["amount"], "wedding_case_msg")
             res_text = f"💰 Пара получила: +{prize['amount']:,} msg"
         else:
-            give_vip_days(couple_info["user1_id"], prize["vip_days"])
-            give_vip_days(couple_info["user2_id"], prize["vip_days"])
+            await asyncio.gather(
+                asyncio.to_thread(give_vip_days, couple_info["user1_id"], prize["vip_days"]),
+                asyncio.to_thread(give_vip_days, couple_info["user2_id"], prize["vip_days"]),
+            )
             res_text = f"👑 VIP на {prize['vip_days']} дней каждому!"
         return web.json_response({"success": True, "result_text": f"{prize['phrase']}\n{res_text}", "new_balance": get_balance(user_id)})
     cooldown_seconds = case_data["cooldown_vip"] if is_vip else case_data["cooldown_normal"]
-    purchased, reason, current_balance, remaining_seconds = claim_case_purchase(
-        user_id, case_key, price, cooldown_seconds
+    purchased, reason, current_balance, remaining_seconds = await asyncio.to_thread(
+        claim_case_purchase, user_id, case_key, price, cooldown_seconds
     )
     if not purchased:
         if reason == "cooldown":
             return web.json_response({"error": "⏳ Кейс на перезарядке"}, status=400)
         return web.json_response({"error": f"😢 Недостаточно msg! Нужно: {price}, доступно: {current_balance}"}, status=400)
-    log_transaction(user_id, user_id, -price, "case")
+    await asyncio.to_thread(log_transaction, user_id, user_id, -price, "case")
     kind, msg_amount, vip_days = _roll_case_item(case_data)
     if kind == "vip":
-        give_vip_days(user_id, vip_days)
+        await asyncio.to_thread(give_vip_days, user_id, vip_days)
         result_text = f"👑 Выигрыш: VIP на {vip_days} дней"
     else:
-        add_balance(user_id, msg_amount)
+        await asyncio.to_thread(add_balance, user_id, msg_amount)
         profit = msg_amount - price
         result_text = f"💰 Выигрыш: +{msg_amount:,} msg\n└─ Профит: {profit:+,} msg"
     return web.json_response({"success": True, "result_text": result_text, "new_balance": get_balance(user_id)})
@@ -688,12 +696,12 @@ async def handle_casino(request):
         bet = int(data.get('bet', 1000))
     except: return web.json_response({"error": "Invalid data"}, status=400)
     if bet < 1000: return web.json_response({"error": "Минимальная ставка 1000 msg"}, status=400)
-    balance = get_balance(user_id)
+    balance = await asyncio.to_thread(get_balance, user_id)
     if balance < bet: return web.json_response({"error": "😢 Недостаточно msg!"}, status=400)
-    spent, balance_after_spend = try_spend_balance(user_id, bet)
+    spent, balance_after_spend = await asyncio.to_thread(try_spend_balance, user_id, bet)
     if not spent:
         return web.json_response({"error": f"😢 Баланс изменился. Доступно: {balance_after_spend} msg"}, status=400)
-    lucky = is_lucky_active(user_id)
+    lucky = await asyncio.to_thread(is_lucky_active, user_id)
     win_chance = 0.59 if lucky else 0.44
     roll = random.random()
     CASINO_SLOTS = ["🍒", "🍋", "🍊", "⭐", "💎", "7️⃣"]
@@ -710,10 +718,12 @@ async def handle_casino(request):
     elif a == b or b == c or a == c:
         mult = 1.5; kind = "casino_win"
     win_amount = int(bet * mult) if mult > 0 else 0
-    if win_amount > 0: add_balance(user_id, win_amount)
-    log_transaction(user_id, user_id, win_amount - bet, kind)
-    increment_stat(user_id, "total_casino_games", 1)
-    if win_amount == 0: increment_stat(user_id, "total_casino_losses", bet)
+    if win_amount > 0: await asyncio.to_thread(add_balance, user_id, win_amount)
+    await asyncio.gather(
+        asyncio.to_thread(log_transaction, user_id, user_id, win_amount - bet, kind),
+        asyncio.to_thread(increment_stat, user_id, "total_casino_games", 1),
+        *([asyncio.to_thread(increment_stat, user_id, "total_casino_losses", bet)] if win_amount == 0 else []),
+    )
     return web.json_response({"success": True, "result": result, "win_amount": win_amount, "mult": mult, "new_balance": get_balance(user_id), "is_jackpot": a == b == c and a == "7️⃣"})
 
 async def handle_buy_vip(request):
@@ -727,7 +737,7 @@ async def handle_buy_vip(request):
     except: return web.json_response({"error": "Invalid data"}, status=400)
     if weeks not in (1, 2, 3): return web.json_response({"error": "Доступны пакеты VIP на 1, 2 или 3 недели"}, status=400)
     sale_active = new_year_sale_active()
-    ok, info = buy_vip(user_id, weeks, discount_percent=30 if sale_active else 0)
+    ok, info = await asyncio.to_thread(buy_vip, user_id, weeks, discount_percent=30 if sale_active else 0)
     if not ok: return web.json_response({"error": info}, status=400)
     return web.json_response({"success": True, "new_balance": get_balance(user_id)})
 
@@ -818,12 +828,12 @@ from database import (
 
 async def handle_pet(request):
     user = validate_init_data(request.headers.get("X-Telegram-Init-Data", ""))
-    if not user or not get_user(user["id"]):
+    if not user or not await asyncio.to_thread(get_user, user["id"]):
         return web.json_response({"error": "Нет доступа"}, status=403)
     uid = user["id"]
-    pet = pet_get_active(uid)
+    pet = await asyncio.to_thread(pet_get_active, uid)
     if not pet:
-        pets = __import__("database").pet_get_by_user(uid)
+        pets = await asyncio.to_thread(__import__("database").pet_get_by_user, uid)
         pet = pets[0] if pets else None
     if not pet:
         return web.json_response({"pet": None})
@@ -840,44 +850,44 @@ async def handle_pet(request):
             name = name.strip()
             if not 1 <= len(name) <= PET_NAME_MAX_LEN or any(c in name for c in "<>&@\n\r\t"):
                 return web.json_response({"error": "Недопустимое имя"}, status=400)
-            if pet_is_name_taken(name):
+            if await asyncio.to_thread(pet_is_name_taken, name):
                 return web.json_response({"error": "Имя уже занято"}, status=400)
             first = pet[3].startswith("__pending_")
             if not first:
                 rename_price = discounted_price(PET_RENAME_PRICE) if new_year_sale_active() else PET_RENAME_PRICE
-                spent, _ = try_spend_balance(uid, rename_price)
+                spent, _ = await asyncio.to_thread(try_spend_balance, uid, rename_price)
                 if not spent:
                     return web.json_response({"error": "Недостаточно msg"}, status=400)
-            if not pet_rename(pid, name):
+            if not await asyncio.to_thread(pet_rename, pid, name):
                 if not first:
-                    add_balance(uid, rename_price)
+                    await asyncio.to_thread(add_balance, uid, rename_price)
                 return web.json_response({"error": "Не удалось изменить имя"}, status=400)
             if not first:
-                log_transaction(uid, uid, -rename_price, "pet_rename")
-            pet = pet_get_active(uid) or pet
+                await asyncio.to_thread(log_transaction, uid, uid, -rename_price, "pet_rename")
+            pet = await asyncio.to_thread(pet_get_active, uid) or pet
         elif action == "feed":
-            status = pet_get_status(pid)
+            status = await asyncio.to_thread(pet_get_status, pid)
             if not status or not status["is_hungry"]:
                 return web.json_response({"error": "Питомец ещё сыт"}, status=400)
             feed_price = discounted_price(PET_FEED_PRICE) if new_year_sale_active() else PET_FEED_PRICE
-            spent, _ = try_spend_balance(uid, feed_price)
+            spent, _ = await asyncio.to_thread(try_spend_balance, uid, feed_price)
             if not spent:
                 return web.json_response({"error": "Недостаточно msg"}, status=400)
-            log_transaction(uid, uid, -feed_price, "pet_feed")
-            pet_feed(pid)
+            await asyncio.to_thread(log_transaction, uid, uid, -feed_price, "pet_feed")
+            await asyncio.to_thread(pet_feed, pid)
         elif action in ("pet", "wash", "play"):
-            last = pet_action_get_cooldown(pid, action)
+            last = await asyncio.to_thread(pet_action_get_cooldown, pid, action)
             if last:
                 try:
                     if datetime.now() - datetime.fromisoformat(last) < PET_ACTION_COOLDOWN:
                         return web.json_response({"error": "Действие на перезарядке"}, status=400)
                 except ValueError:
                     pass
-            pet_action_set_cooldown(pid, action)
-            pet_update_mood(pid, min(PET_MOOD_MAX, mood + 10))
+            await asyncio.to_thread(pet_action_set_cooldown, pid, action)
+            await asyncio.to_thread(pet_update_mood, pid, min(PET_MOOD_MAX, mood + 10))
         else:
             return web.json_response({"error": "Неизвестное действие"}, status=400)
-        pet_xp_add(pid)
+        await asyncio.to_thread(pet_xp_add, pid)
         pet = pet_get_active(uid) or pet
         mood = pet[4]
     pid, _, kind, name, mood, *_ = pet
