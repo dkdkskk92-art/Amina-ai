@@ -11377,8 +11377,6 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
         await callback.answer("⚠️ Неизвестное действие", show_alert=True)
         return
 
-    # Отвечаем на callback до чтения БД, чтобы не истёк таймаут Telegram.
-    await callback.answer()
     duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         await callback.answer("⚠️ Дуэль не найдена", show_alert=True)
