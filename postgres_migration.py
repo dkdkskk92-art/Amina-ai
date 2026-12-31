@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 import psycopg
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 from database import DB_PATH, DATABASE_URL
 
@@ -267,7 +268,7 @@ def migrate_sqlite_to_postgres() -> dict:
                 "INSERT INTO amina_migrations "
                 "(migration_key, completed_at, source_path, table_counts) "
                 "VALUES (%s, %s, %s, %s)",
-                (MIGRATION_KEY, datetime.now(timezone.utc).isoformat(), DB_PATH, psycopg.types.json.Jsonb(counts)),
+                (MIGRATION_KEY, datetime.now(timezone.utc).isoformat(), DB_PATH, Jsonb(counts)),
             )
             conn.commit()
             total = sum(counts.values())
