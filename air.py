@@ -2868,7 +2868,7 @@ async def _handle_case_open(message: Message, case_key: str):
         case_data = CASES[case_key]
         price = case_data["price"]
 
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
         cooldown_seconds = (
             case_data["cooldown_vip"] if vip else case_data["cooldown_normal"]
         )
@@ -11031,15 +11031,17 @@ def _duel_kb(duel_id: int, turn: int,
 
 
 async def _render_duel(chat_id: int, duel_id: int, edit: bool = True):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
     (did, ch_id, op_id, bet, status, hp1, hp2, am1, am2, turn, msg_id, cid,
      move1, move2, used_heal1, used_heal2, created_at) = duel
 
-    ch_data = get_user(ch_id)
-    op_data = get_user(op_id)
+    ch_data, op_data = await asyncio.gather(
+        asyncio.to_thread(get_user, ch_id),
+        asyncio.to_thread(get_user, op_id),
+    )
     ch_name = (ch_data[1] and f"@{ch_data[1]}") or ch_data[2] or f"ID:{ch_id}" if ch_data else "?"
     op_name = (op_data[1] and f"@{op_data[1]}") or op_data[2] or f"ID:{op_id}" if op_data else "?"
 
@@ -11089,7 +11091,7 @@ async def _render_duel(chat_id: int, duel_id: int, edit: bool = True):
             )
         else:
             msg = await bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
-            duel_update(duel_id, message_id=msg.message_id, chat_id=chat_id)
+            await asyncio.to_thread(duel_update, duel_id, message_id=msg.message_id, chat_id=chat_id)
     except Exception as e:
         print(f"[DUEL] Ошибка рендера: {e}")
 
@@ -11375,7 +11377,9 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
         await callback.answer("⚠️ Неизвестное действие", show_alert=True)
         return
 
-    duel = duel_get(duel_id)
+    # Отвечаем на callback до чтения БД, чтобы не истёк таймаут Telegram.
+    await callback.answer()
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         await callback.answer("⚠️ Дуэль не найдена", show_alert=True)
         return
@@ -11433,13 +11437,13 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
 
     # Записываем ход
     if is_challenger:
-        duel_update(duel_id, move1=move, am1=am1 - cost)
+        await asyncio.to_thread(duel_update, duel_id, move1=move, am1=am1 - cost)
         if move == "heal":
-            duel_update(duel_id, used_heal1=1)
+            await asyncio.to_thread(duel_update, duel_id, used_heal1=1)
     else:
-        duel_update(duel_id, move2=move, am2=am2 - cost)
+        await asyncio.to_thread(duel_update, duel_id, move2=move, am2=am2 - cost)
         if move == "heal":
-            duel_update(duel_id, used_heal2=1)
+            await asyncio.to_thread(duel_update, duel_id, used_heal2=1)
 
     move_names = {
         "attack": "🗡️ Атака",
@@ -11450,7 +11454,7 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
     await callback.answer(f"✅ Ты выбрал: {move_names[move]}")
 
     # Перечитываем дуэль
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     (did, ch_id, op_id, bet, status, hp1, hp2, am1, am2, turn, msg_id, chat_id,
      move1, move2, used_heal1, used_heal2, created_at) = duel
 
@@ -11462,7 +11466,7 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
         # ✅ Передаём ход ДРУГОМУ и показываем ЕГО клавиатуру
         # Но НЕ резолвим — ждём второго
         new_turn = 1 if turn == 0 else 0
-        duel_update(duel_id, turn=new_turn)
+        await asyncio.to_thread(duel_update, duel_id, turn=new_turn)
         await _render_duel(chat_id, duel_id, edit=True)
 
 
@@ -14307,7 +14311,7 @@ async def catch_all_messages(message: Message):
     
     # 2. Создаём/обновляем юзера
     try:
-        ensure_user(user)
+        await asyncio.to_thread(ensure_user, user)
     except Exception as e:
         print(f"[CATCH-ALL] ❌ ensure_user: {e}")
         return
@@ -14346,8 +14350,8 @@ async def catch_all_messages(message: Message):
 
     if now_mono - last >= cooldown:
         try:
-            add_msg_auto(user.id, 1)
-            increment_stat(user.id, "total_messages", 1)
+            await asyncio.to_thread(add_msg_auto, user.id, 1)
+            await asyncio.to_thread(increment_stat, user.id, "total_messages", 1)
             _last_reward[user.id] = now_mono
         except Exception as e:
             print(f"[CATCH-ALL] ❌ add_msg_auto: {e}")
@@ -14357,17 +14361,17 @@ async def catch_all_messages(message: Message):
     # 6. РЕФЕРАЛЬНАЯ СИСТЕМА
     # ================================
     try:
-        referrer_id = get_referrer(user.id)
+        referrer_id = await asyncio.to_thread(get_referrer, user.id)
         if referrer_id:
-            ref_info = get_referral(user.id)
+            ref_info = await asyncio.to_thread(get_referral, user.id)
             if ref_info:
                 ref_referrer, ref_msg_count, ref_rewarded = ref_info
                 if ref_rewarded == 0:
-                    new_count = increment_referral_msg(user.id)
+                    new_count = await asyncio.to_thread(increment_referral_msg, user.id)
                     if new_count >= REFERRAL_THRESHOLD:
-                        rewards_today = count_rewards_24h(referrer_id)
+                        rewards_today = await asyncio.to_thread(count_rewards_24h, referrer_id)
                         if rewards_today >= REFERRAL_MAX_PER_DAY:
-                            mark_referral_rewarded(user.id, reward=False)
+                            await asyncio.to_thread(mark_referral_rewarded, user.id, reward=False)
                             try:
                                 await bot.send_message(
                                     referrer_id,
@@ -14379,9 +14383,9 @@ async def catch_all_messages(message: Message):
                             except Exception:
                                 pass
                         else:
-                            mark_referral_rewarded(user.id, reward=True)
-                            add_balance(referrer_id, REFERRER_REWARD)
-                            log_transaction(referrer_id, user.id, REFERRER_REWARD, "referral_reward")
+                            await asyncio.to_thread(mark_referral_rewarded, user.id, reward=True)
+                            await asyncio.to_thread(add_balance, referrer_id, REFERRER_REWARD)
+                            await asyncio.to_thread(log_transaction, referrer_id, user.id, REFERRER_REWARD, "referral_reward")
                             try:
                                 await bot.send_message(
                                     referrer_id,
