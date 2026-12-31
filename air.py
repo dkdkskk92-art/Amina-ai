@@ -5078,47 +5078,73 @@ async def cb_help_admin(callback: CallbackQuery):
 
 
 # =====================================
-#  /broadcast — рассылка всем юзерам
+#  /broadcast — расширенная рассылка
 # =====================================
 
 BROADCAST_CHANNEL_ID = -1003354891084
 BROADCAST_OWNER_LINK = "https://t.me/AntonVodka"
 BROADCAST_CHANNEL_LINK = "https://t.me/updatesAmina"
 
-# Временное хранилище: { owner_id: { text, photo_id, entities } }
+# Временное хранилище: { owner_id: { text, media_id, media_type, buttons, created_at } }
 _broadcast_drafts: dict = {}
 
 
-def _broadcast_user_kb() -> InlineKeyboardMarkup:
-    """Кнопки, которые получат юзеры в рассылке."""
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="💬 Написать владельцу",
-                url=BROADCAST_OWNER_LINK
-            ),
-            InlineKeyboardButton(
-                text="📢 Канал с новостями",
-                url=BROADCAST_CHANNEL_LINK
-            ),
-        ]
-    ])
+def _broadcast_default_kb() -> InlineKeyboardMarkup:
+    """Стандартные кнопки, если владелец не указал собственные."""
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="💬 Написать владельцу", url=BROADCAST_OWNER_LINK),
+        InlineKeyboardButton(text="📢 Канал с новостями", url=BROADCAST_CHANNEL_LINK),
+    ]])
+
+
+def _broadcast_parse_buttons(text: str):
+    """
+    Кнопки задаются отдельными строками:
+    {Текст 1 | https://example.com; Текст 2 | https://t.me/example}
+    Каждая строка в фигурных скобках — отдельный ряд.
+    """
+    rows = []
+    content_lines = []
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            row = []
+            valid = True
+            for entry in stripped[1:-1].split(";"):
+                if "|" not in entry:
+                    valid = False
+                    break
+                label, url = (part.strip() for part in entry.split("|", 1))
+                if not label or not url or not url.startswith(("https://", "http://", "tg://")):
+                    valid = False
+                    break
+                row.append(InlineKeyboardButton(text=label[:64], url=url))
+            if valid and row:
+                rows.append(row)
+                continue
+        content_lines.append(line)
+
+    return "\n".join(content_lines).strip(), rows
 
 
 def _broadcast_confirm_kb(owner_id: int) -> InlineKeyboardMarkup:
-    """Кнопки подтверждения/отмены для владельца."""
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="✅ Подтвердить",
-                callback_data=f"bc_confirm_{owner_id}"
-            ),
-            InlineKeyboardButton(
-                text="❌ Отмена",
-                callback_data=f"bc_cancel_{owner_id}"
-            ),
-        ]
-    ])
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"bc_confirm_{owner_id}"),
+        InlineKeyboardButton(text="❌ Отмена", callback_data=f"bc_cancel_{owner_id}"),
+    ]])
+
+
+def _broadcast_media_type(message: Message):
+    if message.photo:
+        return "photo", message.photo[-1].file_id
+    if message.video:
+        return "video", message.video.file_id
+    return None, None
+
+
+def _broadcast_user_keyboard(rows):
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else _broadcast_default_kb()
 
 
 @dp.message(Command("broadcast"))
@@ -5130,72 +5156,67 @@ async def cmd_broadcast(message: Message):
         await message.answer("⛔ Только для владельца")
         return
 
-    # ─── Источник: reply → forward → само сообщение ───
-    target_msg = message.reply_to_message if message.reply_to_message else message
-
+    target_msg = message.reply_to_message or message
     text = target_msg.text or target_msg.caption or ""
-    entities = target_msg.entities or target_msg.caption_entities or []
-    photo_id = target_msg.photo[-1].file_id if target_msg.photo else None
+    media_type, media_id = _broadcast_media_type(target_msg)
 
-    # ─── Если команда с текстом в самом сообщении (не reply) ───
-    # /broadcast Привет всем
-    if target_msg is message and text.startswith("/broadcast"):
-        # Убираем саму команду
-        first_line = text.split("\n", 1)
-        text = first_line[1].strip() if len(first_line) > 1 else ""
+    if target_msg is message:
+        text = re.sub(r"^/broadcast(?:@\w+)?[ \t]*", "", text, count=1).strip()
 
-    if not text and not photo_id:
+    text, button_rows = _broadcast_parse_buttons(text)
+
+    if not text and not media_id:
         await message.answer(
             "❌ <b>Как использовать /broadcast</b>\n\n"
-            "└─ Ответь на сообщение с текстом/фото:\n"
-            "    <code>/broadcast</code>\n\n"
-            "└─ Или напиши сразу:\n"
-            "    <code>/broadcast Текст сообщения</code>\n\n"
-            "└─ Или отправь фото с подписью и ответь:\n"
-            "    <code>/broadcast</code>",
+            "1. Ответь командой на сообщение с текстом, фото или видео.\n"
+            "2. Или напиши текст после команды: <code>/broadcast Текст</code>.\n\n"
+            "<b>HTML:</b> <code>&lt;b&gt;жирный&lt;/b&gt;</code>, "
+            "<code>&lt;i&gt;курсив&lt;/i&gt;</code>, "
+            "<code>&lt;u&gt;подчёркнутый&lt;/u&gt;</code>, "
+            "<code>&lt;s&gt;зачёркнутый&lt;/s&gt;</code>, "
+            "<code>&lt;a href=\"https://example.com\"&gt;ссылка&lt;/a&gt;</code>.\n\n"
+            "<b>Кнопки:</b> отдельная строка в фигурных скобках. "
+            "Кнопки в одном ряду разделяй точкой с запятой:\n"
+            "<code>{Наш канал | https://t.me/updatesAmina; Поддержка | https://t.me/AntonVodka}</code>\n"
+            "Для нового ряда добавь ещё одну строку в фигурных скобках.",
             parse_mode="HTML"
         )
         return
 
-    # ─── Складываем черновик ───
     _broadcast_drafts[owner_id] = {
         "text": text,
-        "photo_id": photo_id,
+        "media_id": media_id,
+        "media_type": media_type,
+        "buttons": button_rows,
         "created_at": time.monotonic(),
     }
 
-    # ─── Превью ───
     user_count = len(get_all_user_ids())
-
+    media_label = {"photo": "фото", "video": "видео"}.get(media_type, "текст")
     preview_caption = (
         f"📢 <b>Предпросмотр рассылки</b>\n\n"
         f"└─ Получателей: <b>{user_count}</b>\n"
-        f"└─ Тип: <b>{'фото + текст' if photo_id else 'текст'}</b>\n\n"
-        f"━━━━━━━━━━━━━━━\n"
+        f"└─ Тип: <b>{media_label}</b>\n"
+        f"└─ Пользовательских рядов кнопок: <b>{len(button_rows)}</b>\n\n"
+        "━━━━━━━━━━━━━━━\n"
         f"{text if text else '<i>(без текста)</i>'}\n"
-        f"━━━━━━━━━━━━━━━\n\n"
-        f"Подтвердить отправку?"
+        "━━━━━━━━━━━━━━━\n\n"
+        "Подтвердить отправку?"
     )
+    confirm_kb = _broadcast_confirm_kb(owner_id)
 
-    kb = _broadcast_confirm_kb(owner_id)
-
-    if photo_id:
-        try:
-            await message.answer_photo(
-                photo=photo_id,
-                caption=preview_caption,
-                parse_mode="HTML",
-                reply_markup=kb
-            )
-            return
-        except Exception as e:
-            print(f"[BROADCAST] Ошибка превью с фото: {e}")
-
-    await message.answer(
-        preview_caption,
-        parse_mode="HTML",
-        reply_markup=kb
-    )
+    try:
+        if media_type == "photo":
+            await message.answer_photo(photo=media_id, caption=preview_caption,
+                                       parse_mode="HTML", reply_markup=confirm_kb)
+        elif media_type == "video":
+            await message.answer_video(video=media_id, caption=preview_caption,
+                                       parse_mode="HTML", reply_markup=confirm_kb)
+        else:
+            await message.answer(preview_caption, parse_mode="HTML", reply_markup=confirm_kb)
+    except Exception as e:
+        _broadcast_drafts.pop(owner_id, None)
+        await message.answer(f"❌ Не удалось создать предпросмотр: {html.escape(str(e)[:300])}")
 
 
 @dp.callback_query(F.data.startswith("bc_cancel_"))
@@ -5205,27 +5226,18 @@ async def cb_broadcast_cancel(callback: CallbackQuery):
     except ValueError:
         await callback.answer("⚠️ Ошибка данных", show_alert=True)
         return
-
     if callback.from_user.id != owner_id:
         await callback.answer("❌ Это не для тебя", show_alert=True)
         return
 
     _broadcast_drafts.pop(owner_id, None)
-
     try:
-        await callback.message.edit_caption(
-            caption="❌ <b>Рассылка отменена</b>",
-            parse_mode="HTML"
-        )
+        if callback.message.photo or callback.message.video:
+            await callback.message.edit_caption(caption="❌ <b>Рассылка отменена</b>", parse_mode="HTML")
+        else:
+            await callback.message.edit_text("❌ <b>Рассылка отменена</b>", parse_mode="HTML")
     except Exception:
-        try:
-            await callback.message.edit_text(
-                "❌ <b>Рассылка отменена</b>",
-                parse_mode="HTML"
-            )
-        except Exception:
-            pass
-
+        pass
     await callback.answer("❌ Отменено")
 
 
@@ -5236,123 +5248,91 @@ async def cb_broadcast_confirm(callback: CallbackQuery):
     except ValueError:
         await callback.answer("⚠️ Ошибка данных", show_alert=True)
         return
-
     if callback.from_user.id != owner_id:
         await callback.answer("❌ Это не для тебя", show_alert=True)
         return
 
-    draft = _broadcast_drafts.pop(owner_id, None)
+    draft = _broadcast_drafts.get(owner_id)
     if not draft:
         await callback.answer("⚠️ Черновик устарел", show_alert=True)
         return
-
-    text = draft["text"]
-    photo_id = draft["photo_id"]
-
-    # ─── Проверка: черновик не старше 10 минут ───
     if time.monotonic() - draft["created_at"] > 600:
+        _broadcast_drafts.pop(owner_id, None)
         await callback.answer("⏰ Черновик устарел", show_alert=True)
         return
 
-    await callback.answer("📢 Начинаю рассылку...")
+    _broadcast_drafts.pop(owner_id, None)
+    text = draft["text"]
+    media_id = draft["media_id"]
+    media_type = draft["media_type"]
+    reply_markup = _broadcast_user_keyboard(draft["buttons"])
 
+    await callback.answer("📢 Начинаю рассылку...")
     try:
-        if photo_id:
-            await callback.message.edit_caption(
-                caption="📢 <b>Рассылка запущена…</b>",
-                parse_mode="HTML"
-            )
+        if media_type:
+            await callback.message.edit_caption(caption="📢 <b>Рассылка запущена…</b>", parse_mode="HTML")
         else:
-            await callback.message.edit_text(
-                "📢 <b>Рассылка запущена…</b>",
-                parse_mode="HTML"
-            )
+            await callback.message.edit_text("📢 <b>Рассылка запущена…</b>", parse_mode="HTML")
     except Exception:
         pass
 
-    # ─── 1. Отправляем в канал ───
+    channel_sent = False
     try:
-        if photo_id:
-            await bot.send_photo(
-                chat_id=BROADCAST_CHANNEL_ID,
-                photo=photo_id,
-                caption=text if text else None,
-                parse_mode="HTML",
-                reply_markup=_broadcast_user_kb()
-            )
+        if media_type == "photo":
+            await bot.send_photo(chat_id=BROADCAST_CHANNEL_ID, photo=media_id,
+                                 caption=text or None, parse_mode="HTML", reply_markup=reply_markup)
+        elif media_type == "video":
+            await bot.send_video(chat_id=BROADCAST_CHANNEL_ID, video=media_id,
+                                 caption=text or None, parse_mode="HTML", reply_markup=reply_markup)
         else:
-            await bot.send_message(
-                chat_id=BROADCAST_CHANNEL_ID,
-                text=text,
-                parse_mode="HTML",
-                reply_markup=_broadcast_user_kb()
-            )
-        print("[BROADCAST] ✅ Отправлено в канал")
+            await bot.send_message(chat_id=BROADCAST_CHANNEL_ID, text=text,
+                                   parse_mode="HTML", reply_markup=reply_markup)
+        channel_sent = True
     except Exception as e:
-        print(f"[BROADCAST] ❌ Ошибка отправки в канал: {e}")
+        print(f"[BROADCAST] Ошибка отправки в канал: {e}")
 
-    # ─── 2. Рассылка юзерам ───
     user_ids = get_all_user_ids()
     total = len(user_ids)
-
     sent = 0
     failed = 0
-
     status_msg = await callback.message.answer(
-        f"📢 <b>Рассылка…</b>\n"
-        f"└─ Прогресс: 0/{total}",
-        parse_mode="HTML"
+        f"📢 <b>Рассылка…</b>\n└─ Прогресс: 0/{total}", parse_mode="HTML"
     )
-
-    # Обновляем прогресс каждые N юзеров
-    UPDATE_EVERY = 50
 
     for i, uid in enumerate(user_ids, start=1):
         try:
-            if photo_id:
-                await bot.send_photo(
-                    chat_id=uid,
-                    photo=photo_id,
-                    caption=text if text else None,
-                    parse_mode="HTML",
-                    reply_markup=_broadcast_user_kb()
-                )
+            if media_type == "photo":
+                await bot.send_photo(chat_id=uid, photo=media_id, caption=text or None,
+                                     parse_mode="HTML", reply_markup=reply_markup)
+            elif media_type == "video":
+                await bot.send_video(chat_id=uid, video=media_id, caption=text or None,
+                                     parse_mode="HTML", reply_markup=reply_markup)
             else:
-                await bot.send_message(
-                    chat_id=uid,
-                    text=text,
-                    parse_mode="HTML",
-                    reply_markup=_broadcast_user_kb()
-                )
+                await bot.send_message(chat_id=uid, text=text,
+                                       parse_mode="HTML", reply_markup=reply_markup)
             sent += 1
         except Exception as e:
             failed += 1
             print(f"[BROADCAST] Ошибка для {uid}: {e}")
 
-        # Небольшая задержка, чтобы не словить флуд-лимит
         await asyncio.sleep(0.05)
-
-        # Обновляем прогресс
-        if i % UPDATE_EVERY == 0:
+        if i % 50 == 0:
             try:
                 await status_msg.edit_text(
-                    f"📢 <b>Рассылка…</b>\n"
-                    f"└─ Прогресс: {i}/{total}\n"
-                    f"└─ Отправлено: {sent}\n"
-                    f"└─ Ошибок: {failed}",
+                    f"📢 <b>Рассылка…</b>\n└─ Прогресс: {i}/{total}\n"
+                    f"└─ Отправлено: {sent}\n└─ Ошибок: {failed}",
                     parse_mode="HTML"
                 )
             except Exception:
                 pass
 
-    # ─── 3. Итог ───
     try:
         await status_msg.edit_text(
             f"✅ <b>Рассылка завершена!</b>\n\n"
             f"└─ 📤 Отправлено: <b>{sent}</b>\n"
             f"└─ ❌ Ошибок: <b>{failed}</b>\n"
             f"└─ 👥 Всего: <b>{total}</b>\n"
-            f"└─ 📢 В канал: <b>отправлено</b>",
+            f"└─ 📢 В канал: <b>{'отправлено' if channel_sent else 'ошибка отправки'}</b>",
             parse_mode="HTML"
         )
     except Exception:
@@ -5361,9 +5341,10 @@ async def cb_broadcast_confirm(callback: CallbackQuery):
     await log_to_channel(
         f"📢 <b>Рассылка</b>\n"
         f"└─ Инициатор: {callback.from_user.full_name} (<code>{owner_id}</code>)\n"
-        f"└─ Тип: {'фото + текст' if photo_id else 'текст'}\n"
+        f"└─ Тип: {media_type or 'текст'}\n"
         f"└─ Отправлено: {sent}/{total}\n"
-        f"└─ Ошибок: {failed}"
+        f"└─ Ошибок: {failed}\n"
+        f"└─ В канал: {'да' if channel_sent else 'нет'}"
     )
 
 # ====================================
