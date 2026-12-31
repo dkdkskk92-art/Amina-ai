@@ -515,13 +515,15 @@ async def _on_my_chat_member(event: ChatMemberUpdated, bot: Bot):
             count = 0
         await asyncio.to_thread(_upsert_group, chat, count)
     elif event.new_chat_member.status in ("left", "kicked"):
-        conn = get_conn()
-        try:
-            cur = conn.cursor()
-            cur.execute("UPDATE tracked_groups SET updated_at=%s WHERE group_id=%s", (_now().isoformat(), chat.id))
-            conn.commit()
-        finally:
-            release_conn(conn)
+        def _mark_left():
+            conn = get_conn()
+            try:
+                cur = conn.cursor()
+                cur.execute("UPDATE tracked_groups SET updated_at=%s WHERE group_id=%s", (_now().isoformat(), chat.id))
+                conn.commit()
+            finally:
+                release_conn(conn)
+        await asyncio.to_thread(_mark_left)
 
 
 @router.message(Command("everyone"))
