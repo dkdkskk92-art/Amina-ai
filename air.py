@@ -81,7 +81,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     transfer_msg, buy_vip, log_transaction, is_vip_active,
     get_last_daily, claim_daily, claim_daily_if_available,
     get_daily_streak, set_daily_streak, claim_daily_wheel, is_account_deleted,
-    get_account_deletion_until,
+    get_account_deletion_until, get_message_access_state,
     get_top, get_top_bank, get_user_rank, get_history,
     new_year_sale_active, discounted_price,
     calc_level, get_user_level,
@@ -697,8 +697,15 @@ class BanMiddleware(BaseMiddleware):
 
         user = event.from_user
 
-        # PostgreSQL/SQLite-драйвер синхронный: не блокируем asyncio event loop.
-        deleted_until = await asyncio.to_thread(get_account_deletion_until, user.id)
+        # Один сетевой round-trip вместо трёх последовательных обращений.
+        try:
+            user_exists, deleted_until, ban = await asyncio.to_thread(
+                get_message_access_state, user.id
+            )
+        except Exception as e:
+            print(f"[BAN-MW] Ошибка проверки доступа: {e}")
+            return
+
         if deleted_until:
             if event.text and event.text.lstrip().startswith("/"):
                 if deleted_until == datetime.max:
@@ -709,19 +716,17 @@ class BanMiddleware(BaseMiddleware):
                     hours, minutes = divmod(rem, 3600)[0], (rem % 3600) // 60
                     wait_text = f"{days} дн. {hours} ч. {minutes} мин."
                 await event.answer(
-                    "⛔ <b>Аккаунт удалён</b>\n\n"
+                    "⛔ <b>Аккаунт удалён</b>\\n\\n"
                     f"Повторная регистрация будет доступна через: <b>{wait_text}</b>.",
                     parse_mode="HTML",
                 )
             return
 
-        await asyncio.to_thread(ensure_user, user)
-
-        try:
-            ban = await asyncio.to_thread(get_active_ban, user.id)
-        except Exception as e:
-            print(f"[BAN-MW] Ошибка get_active_ban: {e}")
-            ban = None
+        # Создаём пользователя только при первой встрече, а не на каждом сообщении.
+        if not user_exists:
+            created = await asyncio.to_thread(ensure_user, user)
+            if created is None:
+                return
 
         if ban:
             reason, banned_until, _ = ban
