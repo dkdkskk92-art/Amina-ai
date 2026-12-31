@@ -110,8 +110,83 @@ def release_conn(conn):
 
 
 def backup_database(destination):
-    """Создаёт согласованную резервную копию SQLite при активной работе."""
+    """Создаёт SQLite-снимок активной базы для существующего механизма бэкапов."""
     os.makedirs(os.path.dirname(os.path.abspath(destination)), exist_ok=True)
+
+    if DATABASE_URL:
+        if os.path.exists(destination):
+            os.remove(destination)
+        source = get_conn()
+        target = sqlite3.connect(destination)
+        try:
+            cur = source.cursor()
+            cur.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema=current_schema() AND table_type='BASE TABLE' "
+                "AND table_name <> 'amina_migrations' ORDER BY table_name"
+            )
+            tables = [row[0] for row in cur.fetchall()]
+            for table in tables:
+                cur.execute(
+                    "SELECT column_name, data_type FROM information_schema.columns "
+                    "WHERE table_schema=current_schema() AND table_name=%s "
+                    "ORDER BY ordinal_position",
+                    (table,),
+                )
+                columns = cur.fetchall()
+                if not columns:
+                    continue
+
+                def sqlite_type(data_type):
+                    if data_type in ("smallint", "integer", "bigint", "boolean"):
+                        return "INTEGER"
+                    if data_type in ("real", "double precision", "numeric"):
+                        return "REAL"
+                    if data_type == "bytea":
+                        return "BLOB"
+                    return "TEXT"
+
+                quoted_table = '"' + table.replace('"', '""') + '"'
+                quoted_columns = [
+                    '"' + col[0].replace('"', '""') + '"' for col in columns
+                ]
+                target.execute(
+                    "CREATE TABLE " + quoted_table + " (" +
+                    ", ".join(
+                        name + " " + sqlite_type(data_type)
+                        for name, (_, data_type) in zip(quoted_columns, columns)
+                    ) + ")"
+                )
+                cur.execute("SELECT * FROM " + quoted_table)
+                insert_sql = (
+                    "INSERT INTO " + quoted_table + " (" +
+                    ", ".join(quoted_columns) + ") VALUES (" +
+                    ", ".join("?" for _ in columns) + ")"
+                )
+                while True:
+                    rows = cur.fetchmany(1000)
+                    if not rows:
+                        break
+                    normalized = []
+                    for row in rows:
+                        values = []
+                        for value in row:
+                            if isinstance(value, memoryview):
+                                value = value.tobytes()
+                            elif isinstance(value, (dict, list)):
+                                import json
+                                value = json.dumps(value, ensure_ascii=False)
+                            elif isinstance(value, bool):
+                                value = int(value)
+                            values.append(value)
+                        normalized.append(tuple(values))
+                    target.executemany(insert_sql, normalized)
+            target.commit()
+        finally:
+            target.close()
+            release_conn(source)
+        return
+
     source = get_conn()
     target = sqlite3.connect(destination)
     try:
