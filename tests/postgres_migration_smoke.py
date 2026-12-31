@@ -1,6 +1,9 @@
 """Smoke-test for the one-time SQLite -> PostgreSQL migration."""
 import os
 import sqlite3
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from database import get_conn, release_conn
 from postgres_migration import migrate_sqlite_to_postgres, preflight_postgres_migration
