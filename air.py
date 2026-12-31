@@ -11644,7 +11644,7 @@ async def _finish_duel_win(chat_id, duel_id, ch_id, op_id, ch_name, op_name, win
 
 
 async def _finish_duel_draw(chat_id, duel_id, ch_id, op_id, ch_name, op_name, hp1, hp2):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
