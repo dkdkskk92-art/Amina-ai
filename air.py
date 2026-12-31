@@ -525,6 +525,13 @@ class AdminMessageTraceMiddleware(BaseMiddleware):
                     f"reply_sender_chat_id={getattr(reply_chat, 'id', None)}"
                 )
                 _admin_diag(event, "INCOMING", details)
+                print(
+                    f"[UPDATE-TRACE] text={text_value[:120]!r} "
+                    f"chat={event.chat.id} from_user={getattr(event.from_user, 'id', None)} "
+                    f"sender_chat={getattr(event.sender_chat, 'id', None)} "
+                    f"reply_id={getattr(reply, 'message_id', None)} "
+                    f"reply_user={getattr(reply_user, 'id', None)}"
+                )
         try:
             return await handler(event, data)
         except Exception as exc:
@@ -768,6 +775,11 @@ class ChannelFilterMiddleware(BaseMiddleware):
             # Канал или группа — блокируем только команды
             if sender_chat.type in ("channel", "supergroup", "group"):
                 if is_command:
+                    print(
+                        f"[CHANNEL-FILTER] BLOCK command={text[:120]!r} "
+                        f"sender_chat={sender_chat.id} from_user={getattr(event.from_user, 'id', None)} "
+                        f"reply_id={getattr(event.reply_to_message, 'message_id', None)}"
+                    )
                     return  # молча игнорируем
                 # обычные сообщения — пропускаем (не наша задача)
                 if not event.from_user:
