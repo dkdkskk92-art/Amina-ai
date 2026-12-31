@@ -8008,10 +8008,12 @@ async def _casino_play(user, bet: int, edit_target):
     Универсальная логика казино.
     edit_target — Message (для команды) или CallbackQuery.message (для callback).
     """
-    vip = is_vip_active(user.id)
-    lucky = is_lucky_active(user.id)
+    vip, lucky = await asyncio.gather(
+        asyncio.to_thread(is_vip_active, user.id),
+        asyncio.to_thread(is_lucky_active, user.id),
+    )
 
-    spent, balance_after_spend = try_spend_balance(user.id, bet)
+    spent, balance_after_spend = await asyncio.to_thread(try_spend_balance, user.id, bet)
     if not spent:
         try:
             await edit_target.edit_text(
@@ -8027,14 +8029,15 @@ async def _casino_play(user, bet: int, edit_target):
     win_amount = int(bet * mult) if mult > 0 else 0
 
     if win_amount > 0:
-        new_balance = add_balance(user.id, win_amount)
+        new_balance = await asyncio.to_thread(add_balance, user.id, win_amount)
     else:
-        new_balance = get_balance(user.id)
+        new_balance = await asyncio.to_thread(get_balance, user.id)
 
-    log_transaction(user.id, user.id, win_amount - bet, kind)
-    increment_stat(user.id, "total_casino_games", 1)
-    if win_amount == 0:
-        increment_stat(user.id, "total_casino_losses", bet)
+    await asyncio.gather(
+        asyncio.to_thread(log_transaction, user.id, user.id, win_amount - bet, kind),
+        asyncio.to_thread(increment_stat, user.id, "total_casino_games", 1),
+        *([asyncio.to_thread(increment_stat, user.id, "total_casino_losses", bet)] if win_amount == 0 else []),
+    )
 
     result_line = f"  {a} | {b} | {c}\n  {line_symbol}"
 
@@ -8325,13 +8328,15 @@ async def cmd_daily(message: Message):
     if is_account_deleted(user.id):
         await message.answer("⛔ Этот аккаунт удалён без возможности восстановления.")
         return
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     lock = get_user_lock(user.id)
     async with lock:
-        last = get_last_daily(user.id)
+        last, current_streak = await asyncio.gather(
+            asyncio.to_thread(get_last_daily, user.id),
+            asyncio.to_thread(get_daily_streak, user.id),
+        )
         now = datetime.now()
-        current_streak = get_daily_streak(user.id)
 
         if last:
             try:
@@ -8355,7 +8360,7 @@ async def cmd_daily(message: Message):
                 pass
 
         new_streak = current_streak + 1
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
         is_bonus_day = new_streak >= 7
         if is_bonus_day:
             chosen = {"type": "msg", "value": 5000 if vip else 2500, "label": "Бонус за 7 дней подряд", "emoji": "🔥"}
@@ -8444,13 +8449,13 @@ async def cmd_daily(message: Message):
     # ─── Атомарное начисление бонуса ───
     # Повторно проверяем кулдаун после анимации: колесо и /daily
     # используют одну DB-защиту, поэтому параллельный запрос не выдаст награду дважды.
-    if not claim_daily_wheel(user.id, chosen["type"], chosen["value"], new_streak, cooldown_hours=24):
+    if not await asyncio.to_thread(claim_daily_wheel, user.id, chosen["type"], chosen["value"], new_streak, cooldown_hours=24):
         await message.answer(
             "⏳ <b>Ежедневная награда уже получена.</b> Попробуй снова через 24 часа.",
             parse_mode="HTML"
         )
         return
-    new_balance = get_balance(user.id)
+    new_balance = await asyncio.to_thread(get_balance, user.id)
 
     # ─── Streak для отображения ───
     if is_bonus_day:
@@ -11469,7 +11474,7 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
 
 
 async def _resolve_duel_round(duel_id: int):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
@@ -11485,8 +11490,10 @@ async def _resolve_duel_round(duel_id: int):
     move1_text = move_names.get(move1, "?")
     move2_text = move_names.get(move2, "?")
 
-    ch_data = get_user(ch_id)
-    op_data = get_user(op_id)
+    ch_data, op_data = await asyncio.gather(
+        asyncio.to_thread(get_user, ch_id),
+        asyncio.to_thread(get_user, op_id),
+    )
     ch_name = (ch_data[1] and f"@{ch_data[1]}") or ch_data[2] or f"ID:{ch_id}" if ch_data else "?"
     op_name = (op_data[1] and f"@{op_data[1]}") or op_data[2] or f"ID:{op_id}" if op_data else "?"
 
@@ -11555,7 +11562,7 @@ async def _resolve_duel_round(duel_id: int):
     new_hp1 = max(0, min(3, hp1 - damage_to_1 + heal_1))
     new_hp2 = max(0, min(3, hp2 - damage_to_2 + heal_2))
 
-    duel_update(duel_id, hp1=new_hp1, hp2=new_hp2, move1=None, move2=None)
+    await asyncio.to_thread(duel_update, duel_id, hp1=new_hp1, hp2=new_hp2, move1=None, move2=None)
 
     someone_died = new_hp1 <= 0 or new_hp2 <= 0
 
@@ -11578,7 +11585,7 @@ async def _resolve_duel_round(duel_id: int):
     await asyncio.sleep(2)
 
     if not someone_died:
-        duel_update(duel_id, turn=0)
+        await asyncio.to_thread(duel_update, duel_id, turn=0)
         await _render_duel(chat_id, duel_id, edit=True)
         return
 
@@ -11591,21 +11598,21 @@ async def _resolve_duel_round(duel_id: int):
 
 
 async def _finish_duel_win(chat_id, duel_id, ch_id, op_id, ch_name, op_name, winner, hp1, hp2):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
     bet = duel[3]
     msg_id = duel[10]
 
-    add_balance(winner, bet * 2)
+    await asyncio.to_thread(add_balance, winner, bet * 2)
 
     loser = op_id if winner == ch_id else ch_id
     winner_name = ch_name if winner == ch_id else op_name
     loser_name = op_name if winner == ch_id else ch_name
     winner_hp = hp1 if winner == ch_id else hp2
 
-    log_transaction(loser, winner, bet, "duel_win")
+    await asyncio.to_thread(log_transaction, loser, winner, bet, "duel_win")
 
     text = (
         f"🏆 <b>ПОБЕДА!</b>\n\n"
@@ -11633,7 +11640,7 @@ async def _finish_duel_win(chat_id, duel_id, ch_id, op_id, ch_name, op_name, win
     except Exception:
         pass
 
-    duel_delete(duel_id)
+    await asyncio.to_thread(duel_delete, duel_id)
 
 
 async def _finish_duel_draw(chat_id, duel_id, ch_id, op_id, ch_name, op_name, hp1, hp2):
@@ -11644,8 +11651,10 @@ async def _finish_duel_draw(chat_id, duel_id, ch_id, op_id, ch_name, op_name, hp
     bet = duel[3]
     msg_id = duel[10]
 
-    add_balance(ch_id, bet)
-    add_balance(op_id, bet)
+    await asyncio.gather(
+        asyncio.to_thread(add_balance, ch_id, bet),
+        asyncio.to_thread(add_balance, op_id, bet),
+    )
 
     text = (
         f"🤝 <b>НИЧЬЯ!</b>\n\n"
