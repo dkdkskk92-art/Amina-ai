@@ -4712,21 +4712,29 @@ async def cmd_setid(message: Message):
         return
 
     args = message.text.split()[1:]
-    
-    # Парсим аргументы
-    if len(args) < 2:
-        await message.answer(
-            "❌ Использование:\n"
-            "└─ <code>/setid @username 777</code>\n"
-            "└─ <code>/setid [Telegram ID] 777</code>\n"
-            "└─ или ответь на сообщение: <code>/setid 777</code>",
-            parse_mode="HTML"
-        )
-        return
 
-    target_arg = args[0]
+    # В Reply достаточно одной цифры: /setid 777.
+    if message.reply_to_message:
+        if not args:
+            await message.answer("❌ Укажи новый ID: <code>/setid 777</code>", parse_mode="HTML")
+            return
+        target_arg = None
+        new_id_arg = args[0]
+    else:
+        if len(args) < 2:
+            await message.answer(
+                "❌ Использование:\n"
+                "└─ <code>/setid @username 777</code>\n"
+                "└─ <code>/setid [Telegram ID] 777</code>\n"
+                "└─ или ответь на сообщение: <code>/setid 777</code>",
+                parse_mode="HTML"
+            )
+            return
+        target_arg = args[0]
+        new_id_arg = args[1]
+
     try:
-        new_id = int(args[1])
+        new_id = int(new_id_arg)
         if new_id <= 0:
             raise ValueError
     except ValueError:
@@ -12726,8 +12734,8 @@ async def cmd_setver(message: Message):
 
 @dp.callback_query(lambda c: c.data in ("broadcast_yes", "broadcast_no"))
 async def cb_broadcast(callback: CallbackQuery):
-    if not is_main_owner(callback.from_user.id):
-        await callback.answer("⛔ Только для главного владельца", show_alert=True)
+    if not is_owner(callback.from_user.id):
+        await callback.answer("⛔ Только для владельца", show_alert=True)
         return
 
     if callback.data == "broadcast_no":
@@ -13402,7 +13410,8 @@ async def cmd_givevip(message: Message):
             target_id,
             f"👑 <b>Тебе выдан VIP!</b>\n"
             f"└─ На {weeks} нед.\n"
-            f"└─ Действует до: {until_dt.strftime('%d.%m.%Y %H:%M')}"
+            f"└─ Действует до: {until_dt.strftime('%d.%m.%Y %H:%M')}",
+            parse_mode="HTML"
         )
     except Exception:
         pass
