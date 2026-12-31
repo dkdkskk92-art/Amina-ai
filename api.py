@@ -509,21 +509,25 @@ async def handle_get_top(request):
     try:
         init_data = request.headers.get('X-Telegram-Init-Data')
         if not validate_init_data(init_data): return web.json_response({"error": "Auth error"}, status=403)
-        with pg() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT user1_id, user2_id, balance FROM marriages")
-            marriages = cur.fetchall()
-            married_users = set()
-            marriage_by_user = {}
-            for u1, u2, balance in marriages:
-                married_users.add(u1); married_users.add(u2)
-                marriage_by_user[u1] = (u2, balance, u1, u2)
-                marriage_by_user[u2] = (u1, balance, u1, u2)
-            cur.execute("""
-                SELECT user_id, msg_count FROM users
-                WHERE user_id NOT IN (SELECT user1_id FROM marriages UNION SELECT user2_id FROM marriages) AND user_id != %s
-            """, (BOT_TREASURY_ID,))
-            singles = cur.fetchall()
+        def _load_top_raw():
+            with pg() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT user1_id, user2_id, balance FROM marriages")
+                marriages = cur.fetchall()
+                cur.execute("""
+                    SELECT user_id, msg_count FROM users
+                    WHERE user_id NOT IN (SELECT user1_id FROM marriages UNION SELECT user2_id FROM marriages) AND user_id != %s
+                """, (BOT_TREASURY_ID,))
+                singles = cur.fetchall()
+                return marriages, singles
+
+        marriages, singles = await asyncio.to_thread(_load_top_raw)
+        married_users = set()
+        marriage_by_user = {}
+        for u1, u2, balance in marriages:
+            married_users.add(u1); married_users.add(u2)
+            marriage_by_user[u1] = (u2, balance, u1, u2)
+            marriage_by_user[u2] = (u1, balance, u1, u2)
         items = []
         seen_pairs = set()
         def fmt_name(d):
