@@ -570,65 +570,6 @@ def get_duel_lock(duel_id: int) -> asyncio.Lock:
     return lock
 
 
-# Тень — юзер не получает ответы от бота 1 час
-_shadow_users: dict[int, float] = {}
-SHADOW_DURATION = 3600  # 1 час
-# { user_id: pet_id } — питомцы, ждущие имени
-_pending_pet_names: dict = {}
-
-DUEL_MIN_BET = 1000
-DUEL_TIMEOUT = 300
-DUEL_TURN_TIMEOUT = 60
-
-# =====================================
-# МИЛДВАРЬ: троллинг
-# =====================================
-class ShadowMiddleware(BaseMiddleware):
-    async def __call__(self, handler, event, data):
-        if not event.from_user or event.from_user.is_bot:
-            return await handler(event, data)
-
-        user_id = event.from_user.id
-        until = _shadow_users.get(user_id)
-
-        print(f"[SHADOW-DEBUG] user={user_id} until={until} now={time.monotonic()} all={_shadow_users}")
-
-        if until:
-            if time.monotonic() < until:
-                try:
-                    await asyncio.to_thread(ensure_user, event.from_user)
-                    add_msg_auto(user_id, 1)
-                    await asyncio.to_thread(increment_stat, user_id, "total_messages", 1)
-                except Exception as e:
-                    print(f"[SHADOW] Ошибка: {e}")
-                return
-            else:
-                _shadow_users.pop(user_id, None)
-
-        return await handler(event, data)
-
-class ShadowCallbackMiddleware(BaseMiddleware):
-    async def __call__(
-        self,
-        handler: Callable[[CallbackQuery, Dict[str, Any]], Awaitable[Any]],
-        event: CallbackQuery,
-        data: Dict[str, Any],
-    ) -> Any:
-        if not event.from_user or event.from_user.is_bot:
-            return await handler(event, data)
-
-        user_id = event.from_user.id
-
-        until = _shadow_users.get(user_id)
-        if until:
-            if time.monotonic() < until:
-                await event.answer()
-                return
-            else:
-                _shadow_users.pop(user_id, None)
-
-        return await handler(event, data)
-
 # =====================================
 #  ФЛАГ БЛОКИРОВКИ ВО ВРЕМЯ /resetmsg
 # =====================================
@@ -692,6 +633,11 @@ class BanMiddleware(BaseMiddleware):
         event: Message,
         data: Dict[str, Any],
     ) -> Any:
+        # В личке не выполняем access-state запрос к PostgreSQL.
+        # Регистрация пользователя и проверка удаления остаются в /start.
+        if event.chat.type == "private":
+            return await handler(event, data)
+
         if not event.from_user or event.from_user.is_bot:
             return await handler(event, data)
 
@@ -826,12 +772,10 @@ class ChannelFilterCallbackMiddleware(BaseMiddleware):
 
 dp.message.middleware(ChannelFilterMiddleware())
 dp.message.middleware(BanMiddleware())
-dp.message.middleware(ShadowMiddleware())
 dp.callback_query.middleware(ChannelFilterCallbackMiddleware())
-dp.callback_query.middleware(ShadowCallbackMiddleware())
 dp.message.middleware(ResetLockMiddleware())
 dp.callback_query.middleware(ResetLockMiddleware())
-print("[STARTUP] ChannelFilter + Ban + Shadow middleware подключены")
+print("[STARTUP] ChannelFilter + Ban (groups) + ResetLock middleware подключены")
 
 
 # =========================================================
