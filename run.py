@@ -5,10 +5,12 @@ import os
 from aiohttp import web
 
 from database import init_db, treasury_ensure
-from postgres_migration import migrate_sqlite_to_postgres
+from postgres_migration import migrate_sqlite_to_postgres, preflight_postgres_migration
 
 
 async def main():
+    print("[START] Проверка PostgreSQL перед запуском...")
+    preflight_postgres_migration()
     print("[START] Подготовка базы данных...")
     init_db()
 
