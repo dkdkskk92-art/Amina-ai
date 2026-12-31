@@ -105,7 +105,7 @@ def _recipient(spec):
         conn = get_conn()
         try:
             row = conn.execute(
-                "SELECT user_id,full_name,username FROM users WHERE lower(username)=lower(?)",
+                "SELECT user_id,full_name,username FROM users WHERE lower(username)=lower(%s)",
                 (spec[1:],),
             ).fetchone()
         finally:
