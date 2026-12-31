@@ -122,7 +122,10 @@ OWNER_IDS = {7564741700}
 
 def pg():
     """Совместимое имя для существующих обработчиков."""
-    return get_conn()
+    conn = get_conn()
+    if hasattr(conn, "isolation_level"):
+        conn.isolation_level = None
+    return conn
 
 def pg_close(conn):
     release_conn(conn)
