@@ -110,19 +110,18 @@ def _ensure_source_indexes(source, cur) -> None:
     ).fetchall()
     for (ddl,) in indexes:
         ddl = re.sub(
-            r"^CREATE(\\s+UNIQUE)?\\s+INDEX\\s+",
+            r"^CREATE(\s+UNIQUE)?\s+INDEX\s+",
             lambda match: "CREATE" + (match.group(1) or "") + " INDEX IF NOT EXISTS ",
             ddl,
             flags=re.IGNORECASE,
         )
         ddl = re.sub(
-            r"\\s+COLLATE\\s+(NOCASE|BINARY|RTRIM)\\b",
+            r"\s+COLLATE\s+(NOCASE|BINARY|RTRIM)\b",
             "",
             ddl,
             flags=re.IGNORECASE,
         )
         cur.execute(ddl)
-
 
 def preflight_postgres_migration() -> None:
     """До init_db убеждается, что незнакомая PostgreSQL-база действительно пустая."""
