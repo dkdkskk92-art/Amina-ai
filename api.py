@@ -540,23 +540,23 @@ async def handle_get_top(request):
                 if pair_key in seen_pairs: continue
                 seen_pairs.add(pair_key)
                 if BOT_TREASURY_ID in (u1, u2): continue
-                data1 = get_user(u1); data2 = get_user(u2)
+                data1, data2 = await asyncio.gather(asyncio.to_thread(get_user, u1), asyncio.to_thread(get_user, u2))
                 if not data1 or not data2: continue
                 name1, cid1 = fmt_name(data1)
                 name2, _ = fmt_name(data2)
                 display = f"{name1} 💍 {name2}"
                 hide1 = is_hide_balance_active(u1); hide2 = is_hide_balance_active(u2)
                 balance_text = f"{balance:,}" if not (hide1 or hide2) else "▒▒▒▒▒"
-                items.append({"balance": balance, "display": display, "display_balance": balance_text, "uid_for_avatar": u1, "custom_id": cid1, "user_id": u1, "vip": is_vip_active(u1) or is_vip_active(u2)})
+                items.append({"balance": balance, "display": display, "display_balance": balance_text, "uid_for_avatar": u1, "custom_id": cid1, "user_id": u1, "vip": (await asyncio.gather(asyncio.to_thread(is_vip_active, u1), asyncio.to_thread(is_vip_active, u2)))[0] or (await asyncio.to_thread(is_vip_active, u2))})
             except: continue
         for uid, balance in singles:
             try:
-                data = get_user(uid)
+                data = await asyncio.to_thread(get_user, uid)
                 if not data: continue
                 name, cid = fmt_name(data)
                 hide = is_hide_balance_active(uid)
                 balance_text = f"{balance:,}" if not hide else "▒▒▒▒▒"
-                items.append({"balance": balance, "display": name, "display_balance": balance_text, "uid_for_avatar": uid, "custom_id": cid, "user_id": uid, "vip": is_vip_active(uid)})
+                items.append({"balance": balance, "display": name, "display_balance": balance_text, "uid_for_avatar": uid, "custom_id": cid, "user_id": uid, "vip": await asyncio.to_thread(is_vip_active, uid)})
             except: continue
         items.sort(key=lambda x: x["balance"], reverse=True)
         top = items[:10]
@@ -649,7 +649,7 @@ async def handle_open_case(request):
             return web.json_response({"error": "Не удалось создать питомца. Msg возвращены."}, status=400)
         await asyncio.to_thread(log_transaction, user_id, user_id, -price, "pet_case")
         emoji, name, _ = PET_TYPES[kind]
-        return web.json_response({"success": True, "result_text": f"🐾 Твой питомец: {emoji} {name}. Назови его командой /petname в боте.", "new_balance": get_balance(user_id)})
+        return web.json_response({"success": True, "result_text": f"🐾 Твой питомец: {emoji} {name}. Назови его командой /petname в боте.", "new_balance": await asyncio.to_thread(get_balance, user_id)})
     if is_wedding_case:
         couple_info = await asyncio.to_thread(get_couple_info, user_id)
         if not couple_info.get("ok"): return web.json_response({"error": "❌ Только для пар!"}, status=403)
@@ -888,7 +888,7 @@ async def handle_pet(request):
         else:
             return web.json_response({"error": "Неизвестное действие"}, status=400)
         await asyncio.to_thread(pet_xp_add, pid)
-        pet = pet_get_active(uid) or pet
+        pet = await asyncio.to_thread(pet_get_active, uid) or pet
         mood = pet[4]
     pid, _, kind, name, mood, *_ = pet
     xp = pet_xp_get(pid)
@@ -900,7 +900,7 @@ async def handle_pet(request):
         "hungry": status.get("is_hungry", True),
         "feed_price": discounted_price(PET_FEED_PRICE) if new_year_sale_active() else PET_FEED_PRICE,
         "model": "/pet-models/animal_" + kind + ".glb" if kind in PET_TYPES else None,
-    }, "balance": get_balance(uid)})
+    }, "balance": await asyncio.to_thread(get_balance, uid)})
 
 
 app = web.Application(middlewares=[serialize_user_requests])
