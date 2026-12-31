@@ -508,6 +508,38 @@ bot = Bot(token=TOKEN)
 install_emoji_request_middleware(bot)
 dp = Dispatcher()
 
+class AdminMessageTraceMiddleware(BaseMiddleware):
+    """Фиксирует вход команд и Reply до фильтров и обычных middleware."""
+    async def __call__(self, handler, event: Message, data: Dict[str, Any]):
+        if isinstance(event, Message):
+            text_value = event.text or event.caption or ""
+            if text_value.lstrip().startswith("/") or event.reply_to_message is not None:
+                reply = event.reply_to_message
+                reply_user = getattr(reply, "from_user", None) if reply else None
+                reply_chat = getattr(reply, "sender_chat", None) if reply else None
+                details = (
+                    f"chat_type={event.chat.type} "
+                    f"sender_chat={getattr(event.sender_chat, 'id', None)} "
+                    f"reply_message_id={getattr(reply, 'message_id', None)} "
+                    f"reply_user_id={getattr(reply_user, 'id', None)} "
+                    f"reply_sender_chat_id={getattr(reply_chat, 'id', None)}"
+                )
+                _admin_diag(event, "INCOMING", details)
+        try:
+            return await handler(event, data)
+        except Exception as exc:
+            if isinstance(event, Message) and (
+                (event.text or "").lstrip().startswith("/") or event.reply_to_message is not None
+            ):
+                _admin_diag(
+                    event, "HANDLER_EXCEPTION",
+                    f"error={type(exc).__name__}: {str(exc)[:500]}"
+                )
+            raise
+
+
+dp.message.outer_middleware(AdminMessageTraceMiddleware())
+
 from group_features import install_group_features, has_profanity_mark
 install_group_features(dp, bot)
 
@@ -6004,11 +6036,19 @@ async def cmd_profile(message: Message):
     log_cmd("👤 /profile", message)
     target = message.from_user
 
-    # 1. Если это реплай на сообщение
-    if message.reply_to_message and not message.reply_to_message.from_user.is_bot:
-        target = message.reply_to_message.from_user
-        ensure_user(target)
-    
+    # 1. Если это Reply — профиль автора исходного сообщения.
+    if message.reply_to_message is not None:
+        reply_user = getattr(message.reply_to_message, "from_user", None)
+        if reply_user is None:
+            _admin_diag(message, "PROFILE_REPLY_NO_USER", "reply has no from_user")
+            await message.answer("❌ Не удалось определить автора сообщения. Ответь на сообщение обычного участника.")
+            return
+        if reply_user.is_bot:
+            await message.answer("❌ Профиль бота недоступен.")
+            return
+        target = reply_user
+        ensure_user_by_id(target.id)
+
     # 2. Если передан аргумент (текст после команды)
     else:
         args = message.text.split()[1:]
