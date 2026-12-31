@@ -121,10 +121,8 @@ OWNER_IDS = {7564741700}
 # =====================================
 
 def pg():
-    """Совместимое имя для существующих обработчиков; использует SQLite-файл."""
-    conn = get_conn()
-    conn.isolation_level = None
-    return conn
+    """Совместимое имя для существующих обработчиков."""
+    return get_conn()
 
 def pg_close(conn):
     release_conn(conn)
@@ -4213,7 +4211,7 @@ def _idea_db_init():
     try:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS user_ideas (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 user_id INTEGER NOT NULL,
                 custom_id INTEGER,
                 username TEXT,
@@ -4236,10 +4234,10 @@ def _idea_create_draft(user_id: int, custom_id: int, username: str, user_link: s
         cur = conn.cursor()
         cur.execute(
             "INSERT INTO user_ideas (user_id, custom_id, username, user_link, idea_text, created_at, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'draft')",
+            "VALUES (%s, %s, %s, %s, %s, %s, 'draft') RETURNING id",
             (user_id, custom_id, username, user_link, idea_text, created_at),
         )
-        idea_id = cur.lastrowid
+        idea_id = cur.fetchone()[0]
         conn.commit()
         return int(idea_id)
     finally:
@@ -4253,7 +4251,7 @@ def _idea_get(idea_id: int):
         cur = conn.cursor()
         cur.execute(
             "SELECT id, user_id, custom_id, username, user_link, idea_text, created_at, status "
-            "FROM user_ideas WHERE id = ?",
+            "FROM user_ideas WHERE id = %s",
             (idea_id,),
         )
         return cur.fetchone()
@@ -4267,7 +4265,7 @@ def _idea_set_status(idea_id: int, expected_status: str, new_status: str) -> boo
     try:
         cur = conn.cursor()
         cur.execute(
-            "UPDATE user_ideas SET status = ? WHERE id = ? AND status = ?",
+            "UPDATE user_ideas SET status = %s WHERE id = %s AND status = %s",
             (new_status, idea_id, expected_status),
         )
         conn.commit()
@@ -9395,7 +9393,7 @@ async def cmd_rob(message: Message):
         cur = conn.cursor()
         
         if target_arg.isdigit():
-            cur.execute("SELECT user_id, full_name FROM users WHERE custom_id = ?", (int(target_arg),))
+            cur.execute("SELECT user_id, full_name FROM users WHERE custom_id = %s", (int(target_arg),))
         else:
             uname = target_arg.lstrip("@")
             cur.execute("SELECT user_id, full_name FROM users WHERE LOWER(username) = LOWER(%s)", (uname,))
