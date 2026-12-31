@@ -1516,6 +1516,48 @@ def claim_daily_wheel(user_id: int, prize_type: str, value: int, streak: int, co
         release_conn(conn)
 
 
+def get_message_access_state(user_id: int):
+    """Проверяет доступ пользователя одним SQL round-trip без write-блокировки."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT
+                EXISTS(SELECT 1 FROM users WHERE user_id = %s),
+                (SELECT deleted_at FROM deleted_accounts WHERE user_id = %s LIMIT 1),
+                (SELECT reason FROM bans WHERE user_id = %s ORDER BY id DESC LIMIT 1),
+                (SELECT banned_until FROM bans WHERE user_id = %s ORDER BY id DESC LIMIT 1),
+                (SELECT banned_at FROM bans WHERE user_id = %s ORDER BY id DESC LIMIT 1)
+            """,
+            (user_id, user_id, user_id, user_id, user_id),
+        )
+        exists, deleted_at, reason, banned_until, banned_at = cur.fetchone()
+
+        deleted_until = None
+        if deleted_at:
+            try:
+                parsed = datetime.fromisoformat(deleted_at)
+                deleted_until = parsed if parsed > datetime.now() else None
+            except (TypeError, ValueError):
+                deleted_until = datetime.max
+
+        ban = None
+        if reason is not None or banned_until is not None or banned_at is not None:
+            if banned_until is None:
+                ban = (reason, None, banned_at)
+            else:
+                try:
+                    if datetime.fromisoformat(banned_until) > datetime.now():
+                        ban = (reason, banned_until, banned_at)
+                except (TypeError, ValueError):
+                    pass
+
+        return bool(exists), deleted_until, ban
+    finally:
+        release_conn(conn)
+
+
 def get_account_deletion_until(user_id: int):
     """Возвращает конец семидневного запрета или None, если он истёк/отсутствует."""
     conn = get_conn()
