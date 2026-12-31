@@ -1,4 +1,5 @@
 """Инлайн-РП и скрытые сообщения Telegram."""
+import asyncio
 import html
 import secrets
 
