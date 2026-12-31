@@ -209,6 +209,9 @@ def install_inline_rp(dp, bot):
         # Дополнительный текст можно указать на следующей строке после команды.
         # Для совместимости также поддерживается старый формат: команда текст / команда | текст.
         rp_lines = raw.splitlines()
+        if not rp_lines:
+            await query.answer([], cache_time=0, is_personal=True)
+            return
         rp_command = rp_lines[0].strip()
         rp_lower = rp_command.lower().replace("ё", "е")
         next_text = "\\n".join(line.strip() for line in rp_lines[1:] if line.strip()).strip()
