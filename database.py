@@ -1516,8 +1516,8 @@ def claim_daily_wheel(user_id: int, prize_type: str, value: int, streak: int, co
         release_conn(conn)
 
 
-def get_message_access_state(user_id: int):
-    """Проверяет доступ пользователя одним SQL round-trip без write-блокировки."""
+def get_message_access_state(user_id: int, username=None, full_name=None):
+    """Проверяет доступ одним SQL round-trip; обновляет профиль только при необходимости."""
     conn = get_conn()
     try:
         cur = conn.cursor()
@@ -1528,11 +1528,15 @@ def get_message_access_state(user_id: int):
                 (SELECT deleted_at FROM deleted_accounts WHERE user_id = %s LIMIT 1),
                 (SELECT reason FROM bans WHERE user_id = %s ORDER BY id DESC LIMIT 1),
                 (SELECT banned_until FROM bans WHERE user_id = %s ORDER BY id DESC LIMIT 1),
-                (SELECT banned_at FROM bans WHERE user_id = %s ORDER BY id DESC LIMIT 1)
+                (SELECT banned_at FROM bans WHERE user_id = %s ORDER BY id DESC LIMIT 1),
+                (SELECT username FROM users WHERE user_id = %s LIMIT 1),
+                (SELECT full_name FROM users WHERE user_id = %s LIMIT 1),
+                (SELECT last_activity FROM users WHERE user_id = %s LIMIT 1)
             """,
-            (user_id, user_id, user_id, user_id, user_id),
+            (user_id, user_id, user_id, user_id, user_id, user_id, user_id, user_id),
         )
-        exists, deleted_at, reason, banned_until, banned_at = cur.fetchone()
+        row = cur.fetchone()
+        exists, deleted_at, reason, banned_until, banned_at, old_username, old_name, last_activity = row
 
         deleted_until = None
         if deleted_at:
@@ -1552,6 +1556,23 @@ def get_message_access_state(user_id: int):
                         ban = (reason, banned_until, banned_at)
                 except (TypeError, ValueError):
                     pass
+
+        # Сохраняем прежнее поведение last_activity, но не пишем в БД на каждое сообщение.
+        if exists:
+            now = datetime.now()
+            touch = True
+            if last_activity:
+                try:
+                    touch = (now - datetime.fromisoformat(last_activity)).total_seconds() >= 30
+                except (TypeError, ValueError):
+                    touch = True
+            profile_changed = old_username != username or old_name != full_name
+            if touch or profile_changed:
+                cur.execute(
+                    "UPDATE users SET username = %s, full_name = %s, last_activity = %s WHERE user_id = %s",
+                    (username, full_name, now.isoformat(), user_id),
+                )
+                conn.commit()
 
         return bool(exists), deleted_until, ban
     finally:
