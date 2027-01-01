@@ -250,19 +250,15 @@ def install_inline_rp(dp, bot):
                     continue
             elif lower and not command.startswith(lower):
                 continue
+            _, _, _, result = ACTIONS[i]
+            action_text = result.format(target="<b>тебя</b>")
+            message_text = f"{emoji} <b>{html.escape(sender.full_name)}</b> {action_text}"
             if custom:
-                token = await asyncio.to_thread(_save, "rp", sender, None, custom, i)
-                prefix = "irp2:" + token
-            else:
-                prefix = f"irp:{sender.id}:{i}"
-            keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="Принять", callback_data=prefix + ":y", style="success"),
-                InlineKeyboardButton(text="Отказаться", callback_data=prefix + ":n", style="danger"),
-            ]])
+                message_text += "\\n\\n💬 " + html.escape(custom)
             results.append(_article(
                 f"rp_{i}_{sender.id}", f"{emoji} {command.capitalize()}",
-                f"{sender.full_name} {proposal}",
-                f"{emoji} <b>{html.escape(sender.full_name)}</b> {proposal}", keyboard,
+                f"{sender.full_name} {action_text}",
+                message_text,
             ))
         await query.answer(results, cache_time=0, is_personal=True)
 
@@ -318,18 +314,14 @@ def install_inline_rp(dp, bot):
         if recipient.is_bot or recipient.id == sender.id:
             await message.reply("⚠️ Нельзя отправить РП-действие самому себе или боту.")
             return
-        token = await asyncio.to_thread(_save, "rp", sender, recipient.id, custom, chosen)
-        emoji, _, proposal, _ = ACTIONS[chosen]
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="Принять", callback_data="irp2:" + token + ":y", style="success"),
-            InlineKeyboardButton(text="Отказаться", callback_data="irp2:" + token + ":n", style="danger"),
-        ]])
+        emoji, _, _, result = ACTIONS[chosen]
         sender_link = _mention(sender.id, sender.full_name, sender.username)
         recipient_link = _mention(recipient.id, recipient.full_name, recipient.username)
-        text = f"{emoji} <b>{sender_link}</b> {proposal.replace('тебя', recipient_link).replace('тебе', recipient_link)}"
+        action_text = result.format(target=recipient_link)
+        text = f"{emoji} <b>{sender_link}</b> {action_text}"
         if custom:
-            text += "\n\n💬 " + html.escape(custom)
-        await message.reply(text, parse_mode="HTML", reply_markup=keyboard)
+            text += "\\n\\n💬 " + html.escape(custom)
+        await message.reply(text, parse_mode="HTML")
 
     @dp.callback_query(F.data.startswith("irp2:"))
     async def custom_rp(call: CallbackQuery):
