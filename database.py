@@ -718,6 +718,49 @@ def get_user(user_id: int):
     release_conn(conn)
     return row
 
+def get_profile_snapshot(user_id: int) -> dict | None:
+    """Загружает общие данные профиля одним SQL-запросом."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT u.user_id, u.username, u.full_name, u.msg_count, u.vip_until, "
+            "u.last_daily, u.custom_id, u.registered_at, u.nick, u.reputation, "
+            "u.daily_streak, "
+            "m.id, m.user1_id, m.user2_id, m.balance, m.married_at, "
+            "sp.username, sp.full_name, sp.nick, "
+            "COALESCE((SELECT COUNT(*) FROM warns w WHERE w.user_id = u.user_id), 0), "
+            "COALESCE((SELECT COUNT(*) FROM achievements a WHERE a.user_id = u.user_id), 0), "
+            "COALESCE((SELECT array_agg(a.ach_id) FROM achievements a WHERE a.user_id = u.user_id), ARRAY[]::text[]), "
+            "COALESCE(us.total_messages, 0), COALESCE(us.total_casino_games, 0), "
+            "COALESCE(us.total_casino_losses, 0), COALESCE(us.total_robs, 0), "
+            "COALESCE(us.total_gifts_sent, 0), COALESCE(us.total_duel_wins, 0), "
+            "EXISTS(SELECT 1 FROM profanity_marks pm WHERE pm.user_id = u.user_id) "
+            "FROM users u "
+            "LEFT JOIN marriages m ON (m.user1_id = u.user_id OR m.user2_id = u.user_id) "
+            "LEFT JOIN users sp ON sp.user_id = CASE WHEN m.user1_id = u.user_id "
+            "THEN m.user2_id ELSE m.user1_id END "
+            "LEFT JOIN user_stats us ON us.user_id = u.user_id "
+            "WHERE u.user_id = %s LIMIT 1",
+            (user_id,)
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        keys = (
+            "user_id", "username", "full_name", "msg_count", "vip_until",
+            "last_daily", "custom_id", "registered_at", "nick", "reputation",
+            "daily_streak", "marriage_id", "user1_id", "user2_id",
+            "marriage_balance", "married_at", "spouse_username",
+            "spouse_full_name", "spouse_nick", "warn_count", "achievement_count",
+            "achievement_ids", "total_messages", "total_casino_games",
+            "total_casino_losses", "total_robs", "total_gifts_sent",
+            "total_duel_wins", "has_profanity_mark"
+        )
+        return dict(zip(keys, row))
+    finally:
+        release_conn(conn)
+
 
 def get_user_by_custom_id(custom_id: int):
     """Возвращает строку пользователя по внутреннему ID бота."""
@@ -1965,27 +2008,70 @@ def _calc_interest(user_id: int) -> int:
     return earned
 
 def bank_get(user_id: int) -> dict:
-    bank_ensure(user_id)
-    earned = _calc_interest(user_id)
-
+    """Получает банк и начисляет проценты в рамках одного подключения к БД."""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT balance, last_interest_at, total_earned FROM banks WHERE user_id = %s",
-        (user_id,)
-    )
-    row = cur.fetchone()
-    release_conn(conn)
+    earned = 0
+    try:
+        cur = conn.cursor()
+        now = _now_krasnoyarsk()
+        cur.execute(
+            "INSERT INTO banks (user_id, balance, last_interest_at, total_earned) "
+            "VALUES (%s, 0, %s, 0) ON CONFLICT (user_id) DO NOTHING",
+            (user_id, now.isoformat())
+        )
+        cur.execute(
+            "SELECT b.balance, b.last_interest_at, b.total_earned, "
+            "u.vip_until, u.last_activity "
+            "FROM banks b LEFT JOIN users u ON u.user_id = b.user_id "
+            "WHERE b.user_id = %s",
+            (user_id,)
+        )
+        row = cur.fetchone()
+        if not row:
+            conn.commit()
+            return {"balance": 0, "last_interest_at": None, "total_earned": 0, "earned_now": 0}
 
-    if not row:
-        return {"balance": 0, "last_interest_at": None, "total_earned": 0, "earned_now": 0}
+        balance, last_at, total_earned, vip_until, last_activity = row
+        vip = False
+        if vip_until:
+            try:
+                vip = datetime.fromisoformat(vip_until) > datetime.now()
+            except (TypeError, ValueError):
+                pass
 
-    return {
-        "balance": row[0],
-        "last_interest_at": row[1],
-        "total_earned": row[2],
-        "earned_now": earned,
-    }
+        if last_at and last_activity:
+            try:
+                last_dt = datetime.fromisoformat(last_at)
+                activity_dt = datetime.fromisoformat(last_activity)
+                interval = timedelta(hours=2 if vip else 4)
+                intervals = int((now - last_dt).total_seconds() // interval.total_seconds())
+                if intervals > 0 and (now - activity_dt).total_seconds() <= 3600:
+                    rate = 0.02 if vip else 0.01
+                    cap = 1_000_000 if vip else 500_000
+                    effective_balance = min(balance, cap) if balance > 0 else 0
+                    earned = int(effective_balance * rate * intervals) if effective_balance > 0 else 0
+                    next_interest_at = last_dt + interval * intervals
+                    cur.execute(
+                        "UPDATE banks SET balance = balance + %s, "
+                        "last_interest_at = %s, total_earned = total_earned + %s "
+                        "WHERE user_id = %s",
+                        (earned, next_interest_at.isoformat(), earned, user_id)
+                    )
+                    balance += earned
+                    total_earned += earned
+                    last_at = next_interest_at.isoformat()
+            except (TypeError, ValueError, OverflowError):
+                pass
+
+        conn.commit()
+        return {
+            "balance": balance,
+            "last_interest_at": last_at,
+            "total_earned": total_earned,
+            "earned_now": earned,
+        }
+    finally:
+        release_conn(conn)
 
 
 def bank_put(user_id: int, amount: int) -> tuple:
