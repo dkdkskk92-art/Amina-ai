@@ -254,7 +254,7 @@ def install_inline_rp(dp, bot):
             action_text = result.format(target="<b>тебя</b>")
             message_text = f"{emoji} <b>{html.escape(sender.full_name)}</b> {action_text}"
             if custom:
-                message_text += "\\n\\n💬 " + html.escape(custom)
+                message_text += "\n\n💬 " + html.escape(custom)
             results.append(_article(
                 f"rp_{i}_{sender.id}", f"{emoji} {command.capitalize()}",
                 f"{sender.full_name} {action_text}",
@@ -320,7 +320,7 @@ def install_inline_rp(dp, bot):
         action_text = result.format(target=recipient_link)
         text = f"{emoji} <b>{sender_link}</b> {action_text}"
         if custom:
-            text += "\\n\\n💬 " + html.escape(custom)
+            text += "\n\n💬 " + html.escape(custom)
         await message.reply(text, parse_mode="HTML")
 
     @dp.callback_query(F.data.startswith("irp2:"))
