@@ -5139,9 +5139,9 @@ def get_couple_info(user_id: int) -> dict:
         except ValueError:
             pass
 
-    # Банки обоих
-    b1 = bank_get(u1)["balance"]
-    b2 = bank_get(u2)["balance"]
+    # Банки обоих с актуальными престижами и ставками
+    bank1 = bank_get(u1)
+    bank2 = bank_get(u2)
 
     return {
         "ok": True,
@@ -5150,8 +5150,12 @@ def get_couple_info(user_id: int) -> dict:
         "balance": balance,
         "married_at": married_at,
         "days_together": days_together,
-        "bank1": b1,
-        "bank2": b2,
+        "bank1": bank1["balance"],
+        "bank2": bank2["balance"],
+        "bank1_prestige": bank1["prestige_name"],
+        "bank2_prestige": bank2["prestige_name"],
+        "bank1_rate": bank1["rate"],
+        "bank2_rate": bank2["rate"],
         "last_case_at": last_case_at,
     }
 
