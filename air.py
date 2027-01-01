@@ -548,6 +548,36 @@ class AdminMessageTraceMiddleware(BaseMiddleware):
 
 dp.message.outer_middleware(AdminMessageTraceMiddleware())
 
+
+class SlowHandlerTimingMiddleware(BaseMiddleware):
+    """Logs slow message and callback handlers without changing their behavior."""
+    async def __call__(self, handler, event, data):
+        started = time.perf_counter()
+        try:
+            return await handler(event, data)
+        finally:
+            elapsed = time.perf_counter() - started
+            if elapsed >= 0.75:
+                if isinstance(event, Message):
+                    action = (event.text or event.caption or "<message>").splitlines()[0][:100]
+                    event_type = "message"
+                elif isinstance(event, CallbackQuery):
+                    action = event.data or "<callback>"
+                    event_type = "callback"
+                else:
+                    action = type(event).__name__
+                    event_type = "update"
+                user_id = getattr(getattr(event, "from_user", None), "id", None)
+                print(
+                    f"[HANDLER_TIMING] type={event_type} action={action!r} "
+                    f"duration={elapsed:.3f}s user={user_id}"
+                )
+
+
+_slow_handler_timing = SlowHandlerTimingMiddleware()
+dp.message.outer_middleware(_slow_handler_timing)
+dp.callback_query.outer_middleware(_slow_handler_timing)
+
 from group_features import install_group_features, has_profanity_mark
 install_group_features(dp, bot)
 
@@ -14467,8 +14497,7 @@ async def main():
     print("Ждём сообщения...\n")
     
     asyncio.create_task(_duel_watchdog())
-    asyncio.create_task(_db_backup_loop())
-    print("[STARTUP] Авто-бэкап запущен")
+    print("[STARTUP] Watchdog дуэлей запущен; авто-отправка бэкапов отключена.")
     await dp.start_polling(bot)
 
 
