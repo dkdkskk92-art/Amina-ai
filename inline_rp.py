@@ -249,6 +249,12 @@ def install_inline_rp(dp, bot):
                 inline_text = rp_command[len(action[0]):].lstrip(" |").strip()
                 custom = "\\n".join(part for part in (inline_text, next_text) if part)
                 break
+        # Адресат, указанный последним аргументом, не является дополнительным текстом.
+        if rp_recipient and custom:
+            suffix_arg = raw.rsplit(maxsplit=1)[-1]
+            if custom == suffix_arg:
+                custom = ""
+
         if chosen is not None and len(custom) > 20:
             await query.answer([], cache_time=0, is_personal=True,
                                switch_pm_text="Текст: максимум 20 символов", switch_pm_parameter="rp")
