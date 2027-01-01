@@ -148,10 +148,6 @@ def install_inline_rp(dp, bot):
         lower = raw.lower().replace("ё", "е")
         rp_recipient = None
 
-        # Пустой inline-запрос не содержит строк для разбора.
-        if not raw:
-            await query.answer([], cache_time=0, is_personal=True)
-            return
 
         # Новый формат: свободный текст + получатель последним аргументом.
         # Примеры: "Привет! @username" или "Привет! 123456789".
@@ -259,15 +255,36 @@ def install_inline_rp(dp, bot):
             await query.answer([], cache_time=0, is_personal=True,
                                switch_pm_text="Текст: максимум 20 символов", switch_pm_parameter="rp")
             return
-        # Не публикуем РП-действия без установленного адресата.
-        # Никаких заглушек вроде «получатель» в сообщениях быть не должно.
+        # Без выбранного действия показываем каталог РП-команд.
+        # Выбор элемента каталога отправляет только инструкцию, а не действие с заглушкой.
         if chosen is None:
-            await query.answer([], cache_time=0, is_personal=True)
+            matches = [
+                (i, action) for i, action in enumerate(ACTIONS)
+                if not lower or action[0].replace("ё", "е").startswith(lower)
+            ]
+            results = []
+            for i, (command, emoji, proposal, _) in matches:
+                usage = f"@AminaGame {command} @username"
+                results.append(_article(
+                    f"rp_help_{i}", f"{emoji} {command.capitalize()}",
+                    f"Формат: {usage}",
+                    f"ℹ️ <b>РП-команда: {html.escape(command)}</b>\\n\\n"
+                    f"Чтобы выполнить действие, напишите:\\n<code>{html.escape(usage)}</code>\\n"
+                    "Вместо @username укажите Telegram username или числовой ID."
+                ))
+            await query.answer(results, cache_time=0, is_personal=True)
             return
+
         if rp_recipient is None:
-            await query.answer([], cache_time=0, is_personal=True,
-                               switch_pm_text="Добавьте @username или Telegram ID",
-                               switch_pm_parameter="rp")
+            command, emoji, _, _ = ACTIONS[chosen]
+            usage = f"@AminaGame {command} @username"
+            await query.answer([_article(
+                f"rp_need_recipient_{chosen}", f"{emoji} {command.capitalize()} — укажите адресата",
+                f"Формат: {usage}",
+                f"⚠️ Для выполнения команды <b>{html.escape(command)}</b> укажите получателя:\\n"
+                f"<code>{html.escape(usage)}</code>\\n"
+                "Вместо @username можно указать числовой Telegram ID."
+            )], cache_time=0, is_personal=True)
             return
 
         results = []
@@ -284,6 +301,7 @@ def install_inline_rp(dp, bot):
             f"{sender.full_name} {action_text}",
             message_text,
         ))
+        await query.answer(results, cache_time=0, is_personal=True)
 
 
     @dp.callback_query(F.data.startswith("irpsec:"))
