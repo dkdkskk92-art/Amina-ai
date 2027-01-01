@@ -5513,13 +5513,11 @@ async def legacy_successful_payment_notice(message: Message):
 async def cmd_paysupport(message: Message):
     log_cmd("💬 /paysupport", message)
     await message.answer(
-        "💬 <b>Поддержка по платежам</b>\n\n"
-        "Если платёж прошёл, но msg не начислились — напишите:\n"
-        "└─ t.me/AntonVodka\n\n"
-        "При обращении укажите:\n"
-        "└─ ID платежа (из чека Telegram)\n"
-        "└─ Дату и сумму",
-        parse_mode="HTML"
+        "💬 <b>Поддержка по платежам перенесена.</b>\n\n"
+        "Открой @AminaPaymentsGame или напишите владельцу @AntonVodka, "
+        "если возникла проблема с уже совершённой оплатой.",
+        parse_mode="HTML",
+        reply_markup=payments_bot_keyboard(),
     )
 
 # =====================================
