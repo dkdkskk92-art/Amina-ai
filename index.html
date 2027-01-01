@@ -425,7 +425,7 @@
         <div class="card" style="text-align:center;">
             <h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">payments</span> Оплата перенесена</h2>
             <p>Пополнение msg за Telegram Stars, покупка VIP за Stars и легендарного кейса теперь доступны в отдельном боте.</p>
-            <button class="btn" type="button" onclick="tg.openTelegramLink('https://t.me/AminaPaymentsGame')">Перейти в @AminaPaymentsGame</button>
+            <button class="btn" type="button" onclick="tg.openTelegramLink('https://t.me/AminaPaymentsGame?start=AminaPayments')">Перейти в @AminaPaymentsGame</button>
         </div>
     </div>
 
@@ -920,7 +920,7 @@
             if (caseId === 'lcase') {
                 closeModal();
                 tg.showAlert('Оплата легендарного кейса перенесена в @AminaPaymentsGame.');
-                tg.openTelegramLink('https://t.me/AminaPaymentsGame');
+                tg.openTelegramLink('https://t.me/AminaPaymentsGame?start=AminaPayments');
                 return;
             }
 
