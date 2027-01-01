@@ -226,10 +226,6 @@ def backup_database(destination):
 BOT_TREASURY_ID = 8572154161
 OWNER_ID = 7564741700
 
-# ─── ЛИМИТЫ БАНКА ───
-BANK_MAX_BALANCE_NORMAL = 500_000
-BANK_MAX_BALANCE_VIP = 1_000_000
-
 # =====================================
 #  ИНИЦИАЛИЗАЦИЯ БД
 # =====================================
