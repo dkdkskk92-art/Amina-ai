@@ -2027,7 +2027,8 @@ def bank_process_daily_interest():
                         vip_dt = datetime.fromisoformat(vip_until)
                         if vip_dt.tzinfo is not None:
                             vip_dt = vip_dt.replace(tzinfo=None)
-                        vip = vip_dt >= datetime.combine(day, datetime.max.time())
+                        payout_at = datetime.combine(day + timedelta(days=1), datetime.min.time())
+                        vip = vip_dt > payout_at
                     except (TypeError, ValueError):
                         vip = False
                 cur.execute(
