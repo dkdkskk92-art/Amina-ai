@@ -259,35 +259,32 @@ def install_inline_rp(dp, bot):
             await query.answer([], cache_time=0, is_personal=True,
                                switch_pm_text="Текст: максимум 20 символов", switch_pm_parameter="rp")
             return
-        if chosen is not None and rp_recipient is None:
+        # Не публикуем РП-действия без установленного адресата.
+        # Никаких заглушек вроде «получатель» в сообщениях быть не должно.
+        if chosen is None:
+            await query.answer([], cache_time=0, is_personal=True)
+            return
+        if rp_recipient is None:
             await query.answer([], cache_time=0, is_personal=True,
-                               switch_pm_text="Добавьте @username или Telegram ID получателя",
+                               switch_pm_text="Добавьте @username или Telegram ID",
                                switch_pm_parameter="rp")
             return
 
         results = []
-        for i, (command, emoji, proposal, _) in enumerate(ACTIONS):
-            if chosen is not None:
-                if i != chosen:
-                    continue
-            elif lower and not command.startswith(lower):
-                continue
-            _, _, _, result = ACTIONS[i]
-            if rp_recipient:
-                target_id, target_name, target_username = rp_recipient
-                target_text = _mention(target_id, target_name or str(target_id), target_username)
-            else:
-                target_text = "<b>получатель</b>"
-            action_text = result.format(target=target_text)
-            message_text = f"{emoji} <b>{html.escape(sender.full_name)}</b> {action_text}"
-            if custom:
-                message_text += "\n\n💬 " + html.escape(custom)
-            results.append(_article(
-                f"rp_{i}_{sender.id}_{rp_recipient[0] if rp_recipient else 0}", f"{emoji} {command.capitalize()}",
-                f"{sender.full_name} {action_text}",
-                message_text,
-            ))
-        await query.answer(results, cache_time=0, is_personal=True)
+        i = chosen
+        command, emoji, proposal, result = ACTIONS[i]
+        target_id, target_name, target_username = rp_recipient
+        target_text = _mention(target_id, target_name or str(target_id), target_username)
+        action_text = result.format(target=target_text)
+        message_text = f"{emoji} <b>{html.escape(sender.full_name)}</b> {action_text}"
+        if custom:
+            message_text += "\\n\\n💬 " + html.escape(custom)
+        results.append(_article(
+            f"rp_{i}_{sender.id}_{target_id}", f"{emoji} {command.capitalize()}",
+            f"{sender.full_name} {action_text}",
+            message_text,
+        ))
+
 
     @dp.callback_query(F.data.startswith("irpsec:"))
     async def secret_view(call: CallbackQuery):
