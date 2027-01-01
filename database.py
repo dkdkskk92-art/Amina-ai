@@ -1973,7 +1973,7 @@ def bank_ensure(user_id: int):
         cur.execute(
             "INSERT INTO banks (user_id, balance, last_interest_at, total_earned, prestige, prestige_days, last_interest_day) "
             "VALUES (%s, 0, %s, 0, 0, 0, %s) ON CONFLICT (user_id) DO NOTHING",
-            (_now_krasnoyarsk().isoformat(), initial_day, user_id)
+            (user_id, _now_krasnoyarsk().isoformat(), initial_day)
         )
         conn.commit()
     finally:
