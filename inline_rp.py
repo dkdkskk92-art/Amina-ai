@@ -230,7 +230,7 @@ def install_inline_rp(dp, bot):
             return
         rp_command = rp_lines[0].strip()
         rp_lower = rp_command.lower().replace("ё", "е")
-        next_text = "\\n".join(line.strip() for line in rp_lines[1:] if line.strip()).strip()
+        next_text = "\n".join(line.strip() for line in rp_lines[1:] if line.strip()).strip()
         exact = sorted(enumerate(ACTIONS), key=lambda x: len(x[1][0]), reverse=True)
         chosen = None
         custom = ""
@@ -243,7 +243,7 @@ def install_inline_rp(dp, bot):
             if rp_lower.startswith(cmd + " ") or rp_lower.startswith(cmd + "|"):
                 chosen = i
                 inline_text = rp_command[len(action[0]):].lstrip(" |").strip()
-                custom = "\\n".join(part for part in (inline_text, next_text) if part)
+                custom = "\n".join(part for part in (inline_text, next_text) if part)
                 break
         # Адресат, указанный последним аргументом, не является дополнительным текстом.
         if rp_recipient and custom:
@@ -268,8 +268,8 @@ def install_inline_rp(dp, bot):
                 results.append(_article(
                     f"rp_help_{i}", f"{emoji} {command.capitalize()}",
                     f"Формат: {usage}",
-                    f"ℹ️ <b>РП-команда: {html.escape(command)}</b>\\n\\n"
-                    f"Чтобы выполнить действие, напишите:\\n<code>{html.escape(usage)}</code>\\n"
+                    f"ℹ️ <b>РП-команда: {html.escape(command)}</b>\n\n"
+                    f"Чтобы выполнить действие, напишите:\n<code>{html.escape(usage)}</code>\n"
                     "Вместо @username укажите Telegram username или числовой ID."
                 ))
             await query.answer(results, cache_time=0, is_personal=True)
@@ -281,8 +281,8 @@ def install_inline_rp(dp, bot):
             await query.answer([_article(
                 f"rp_need_recipient_{chosen}", f"{emoji} {command.capitalize()} — укажите адресата",
                 f"Формат: {usage}",
-                f"⚠️ Для выполнения команды <b>{html.escape(command)}</b> укажите получателя:\\n"
-                f"<code>{html.escape(usage)}</code>\\n"
+                f"⚠️ Для выполнения команды <b>{html.escape(command)}</b> укажите получателя:\n"
+                f"<code>{html.escape(usage)}</code>\n"
                 "Вместо @username можно указать числовой Telegram ID."
             )], cache_time=0, is_personal=True)
             return
@@ -295,7 +295,7 @@ def install_inline_rp(dp, bot):
         action_text = result.format(target=target_text)
         message_text = f"{emoji} <b>{html.escape(sender.full_name)}</b> {action_text}"
         if custom:
-            message_text += "\\n\\n💬 " + html.escape(custom)
+            message_text += "\n\n💬 " + html.escape(custom)
         results.append(_article(
             f"rp_{i}_{sender.id}_{target_id}", f"{emoji} {command.capitalize()}",
             f"{sender.full_name} {action_text}",
