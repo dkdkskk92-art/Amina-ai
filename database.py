@@ -2006,6 +2006,7 @@ def bank_process_daily_interest():
     processed = 0
     try:
         cur = conn.cursor()
+        begin_write(conn, cur)
         cur.execute(
             "SELECT b.user_id, b.balance, b.prestige, b.prestige_days, "
             "b.last_interest_day, u.vip_until "
@@ -2054,6 +2055,11 @@ def bank_process_daily_interest():
                     )
                 processed += 1
                 day += timedelta(days=1)
+        retention_day = (_bank_today() - timedelta(days=120)).isoformat()
+        cur.execute(
+            "DELETE FROM bank_daily_activity WHERE day_key < %s",
+            (retention_day,)
+        )
         conn.commit()
         return processed
     except Exception:
