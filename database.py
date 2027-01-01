@@ -2049,8 +2049,9 @@ def bank_get(user_id: int) -> dict:
                 last_dt = datetime.fromisoformat(last_at)
                 activity_dt = datetime.fromisoformat(last_activity)
                 interval = timedelta(hours=2 if vip else 4)
+                activity_window = timedelta(hours=2 if vip else 4)
                 intervals = int((now - last_dt).total_seconds() // interval.total_seconds())
-                if intervals > 0 and (now - activity_dt).total_seconds() <= 3600:
+                if intervals > 0 and timedelta(0) <= (now - activity_dt) <= activity_window:
                     rate = 0.02 if vip else 0.01
                     cap = 1_000_000 if vip else 500_000
                     effective_balance = min(balance, cap) if balance > 0 else 0
