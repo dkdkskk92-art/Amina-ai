@@ -6150,8 +6150,12 @@ async def cb_prof_page(callback: CallbackQuery):
     # Telegram ждёт callback.answer ограниченное время.
     await callback.answer()
 
-    # Формирование профиля включает синхронные запросы к БД.
+    # Формирование профиля выполняется в отдельном потоке; замеряем каждую страницу.
+    profile_started = time.perf_counter()
     text, kb = await asyncio.to_thread(_build_profile_page, target_id, viewer_id, page)
+    profile_seconds = time.perf_counter() - profile_started
+    if profile_seconds >= 1.0:
+        print(f"[PROFILE_TIMING] page={page + 1} build={profile_seconds:.3f}s user={target_id}")
     if text is None:
         if callback.message:
             await callback.message.answer("⚠️ Профиль не найден")
