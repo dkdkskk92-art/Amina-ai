@@ -5520,262 +5520,104 @@ async def cmd_paysupport(message: Message):
         reply_markup=payments_bot_keyboard(),
     )
 
-# =====================================
-#  /post — публикация поста в канал с кнопками
-# =====================================
 
-CHANNEL_ID = -1003354891084
-CHANNEL_LINK = "https://t.me/updatesAmina"
-BOT_LINK = "https://t.me/AminaGame"
-OWNER_LINK = "https://t.me/AntonVodka"
+@dp.message(Command("profile"))
+async def cmd_profile(message: Message):
+    log_cmd("👤 /profile", message)
+    target = message.from_user
 
+    # 1. Если это Reply — профиль автора исходного сообщения.
+    if message.reply_to_message is not None:
+        reply_user = getattr(message.reply_to_message, "from_user", None)
+        if reply_user is None:
+            _admin_diag(message, "PROFILE_REPLY_NO_USER", "reply has no from_user")
+            await message.answer("❌ Не удалось определить автора сообщения. Ответь на сообщение обычного участника.")
+            return
+        if reply_user.is_bot:
+            await message.answer("❌ Профиль бота недоступен.")
+            return
+        target = reply_user
 
-@dp.message(Command("post"))
-async def cmd_post(message: Message):
-    log_cmd("📢 /post", message)
+    # 2. Если передан аргумент (текст после команды)
+    else:
+        args = message.text.split()[1:]
+        if args:
+            arg = args[0]
+            
+            # Если это @username
+            if arg.startswith("@"):
+                found_id, found_name = find_user_id(message, arg)
+                if found_id is None:
+                    await message.answer("❌ Пользователь не найден")
+                    return
 
-    if not is_main_owner(message.from_user.id) and not is_owner(message.from_user.id):
-        await message.answer("⛔ Только для владельца")
+                class TargetObj: pass
+                target = TargetObj()
+                target.id = found_id
+                target.username = None
+                target.full_name = found_name
+                target.is_bot = False
+            
+            # Если это числовой ID (custom_id)
+            elif arg.isdigit():
+                conn = pg()
+                cur = conn.cursor()
+                cur.execute("SELECT user_id, full_name, username FROM users WHERE custom_id = %s", (int(arg),))
+                row = cur.fetchone()
+                pg_close(conn)
+
+                if not row:
+                    await message.answer(f"❌ Пользователь с ID {arg} не найден в базе.")
+                    return
+
+                class TargetObj: pass
+                target = TargetObj()
+                target.id = row[0]
+                target.full_name = row[1] or f"ID:{arg}"
+                target.username = row[2]
+                target.is_bot = False
+            
+            else:
+                await message.answer("❌ Укажи @username или ID пользователя")
+                return
+
+    # Профиль казны скрыт
+    if target.id == BOT_TREASURY_ID:
+        await message.answer("🤖 Профиль казны скрыт")
         return
 
-    # ─── Текст поста ───
-    lines = message.text.split("\n", 1)
-    if len(lines) < 2:
-        await message.answer(
-            "❌ Формат:\n"
-            "<code>/post\n"
-            "Текст поста\n"
-            "(HTML-разметка поддерживается)</code>\n\n"
-            "💡 Бот сам добавит кнопки внизу",
-            parse_mode="HTML"
-        )
-        return
-
-    post_text = lines[1].strip()
-
-    if not post_text:
-        await message.answer("❌ Текст пустой")
-        return
-
-    if len(post_text) > 4000:
-        await message.answer("❌ Текст слишком длинный (макс. 4000)")
-        return
-
-    # ─── Кнопки ───
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="🚀 Перейти в бота",
-                url=BOT_LINK
-            ),
-            InlineKeyboardButton(
-                text="👑 Владелец",
-                url=OWNER_LINK
-            ),
-        ]
-    ])
-
-    # ─── Публикация ───
-    try:
-        sent = await bot.send_message(
-            chat_id=CHANNEL_ID,
-            text=post_text,
-            parse_mode="HTML",
-            reply_markup=kb,
-            disable_web_page_preview=True
-        )
-
-        await message.answer(
-            f"✅ <b>Пост опубликован</b>\n\n"
-            f"└─ Канал: @updatesAmina\n"
-            f"└─ ID сообщения: <code>{sent.message_id}</code>\n\n"
-            f"💡 Если нужно исправить — отредактируй вручную",
-            parse_mode="HTML"
-        )
-
-    except Exception as e:
-        await message.answer(f"❌ Ошибка публикации: {e}")
-
-import html
-import unicodedata
-
-# ===================================
-#  ХЕЛПЕР: очистка + экранирование имени
-# ===================================
-
-def _clean_name(text: str, fallback: str = "") -> str:
-    """
-    Убирает невидимые/управляющие Unicode-символы, обрезает пробелы
-    и экранирует HTML-спецсимволы.
-    Возвращает безопасную строку для вставки в parse_mode="HTML".
-    """
-    if not text:
-        return fallback
-
-    # Убираем control / format / surrogate / private / unassigned
-    cleaned = "".join(
-        ch for ch in text
-        if unicodedata.category(ch) not in ("Cf", "Cc", "Cs", "Co", "Cn")
+    # Синхронные запросы профиля выполняем вне event loop.
+    profile_started = time.perf_counter()
+    text, kb = await asyncio.to_thread(
+        _build_profile_page, target.id, message.from_user.id, 0
     )
+    profile_db_seconds = time.perf_counter() - profile_started
+    if profile_db_seconds >= 1.0:
+        print(f"[PROFILE_TIMING] build={profile_db_seconds:.3f}s user={target.id}")
+    if text is None:
+        await message.answer("❌ Профиль не найден")
+        return
 
-    # Убираем zero-width и прочие невидимки
-    for ch in ("\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"):
-        cleaned = cleaned.replace(ch, "")
+    avatar_started = time.perf_counter()
+    target_vip = await asyncio.to_thread(is_vip_active, target.id)
+    photo_id = await _get_avatar_photo(target.id, message.from_user.id, target_vip)
+    avatar_seconds = time.perf_counter() - avatar_started
+    total_seconds = time.perf_counter() - profile_started
+    if avatar_seconds >= 1.0 or total_seconds >= 2.0:
+        print(
+            f"[PROFILE_TIMING] avatar={avatar_seconds:.3f}s "
+            f"total_before_send={total_seconds:.3f}s user={target.id}"
+        )
 
-    cleaned = cleaned.strip()
-
-    if not cleaned:
-        return fallback
-
-    return html.escape(cleaned)
-
-
-# ===================================
-#  ПРОФИЛЬ
-# ===================================
-
-PROFILE_PREMIUM = {
-    "user":    ("5771887475421090729", "👤"),
-    "money":   ("5811989245761426317", "💰"),
-    "bank":    ("", "🏦"),
-    "star":    ("5958376256788502078", "⭐"),
-    "level":   ("5913702317667913862", "📊"),
-    "vip":     ("5807868868886009920", "👑"),
-    "gift":    ("6032937473162614352", "🎁"),
-    "fire":    ("6008118472066732010", "🔥"),
-    "warn":    ("5881702736843511327", "⚠️"),
-    "trophy":  ("", "🏆"),
-    "medal":   ("5961051261204696786", "🥇"),
-}
-
-
-def _pr(use_premium: bool, key: str) -> str:
-    """Возвращает Premium Emoji из Telegram Android Icons для VIP-получателя."""
-    _legacy_id, fallback = PROFILE_PREMIUM.get(key, ("", "•"))
-    if use_premium:
-        # Используем тот же каталог и порядок вариантов, что и для остальных
-        # исходящих сообщений. Для 📊 закреплён проверенный ID из набора.
-        return _p(_legacy_id, fallback)
-    return fallback
-
-
-def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
-    """Собирает страницу профиля с минимальным числом обращений к PostgreSQL."""
-    ensure_user_by_id(target_id)
-    page = max(0, min(2, page))
-    data = get_profile_snapshot(target_id)
-    if not data:
-        return None, None
-
-    uid = data["user_id"]
-    uname = data["username"]
-    fname = data["full_name"]
-    vip_until = data["vip_until"]
-    last_daily = data["last_daily"]
-    custom_id = data["custom_id"]
-    registered_at = data["registered_at"]
-    safe_fname = _clean_name(fname, fallback=f"ID:{uid}")
-    target_vip = False
-    if vip_until:
+    if photo_id:
         try:
-            target_vip = datetime.fromisoformat(vip_until) > datetime.now()
-        except (TypeError, ValueError):
-            pass
-    use_premium = target_vip and is_vip_active(viewer_id)
-
-    nav_row = [
-        InlineKeyboardButton(
-            text=f"• {p + 1} •" if p == page else f"{p + 1}",
-            callback_data="prof_noop" if p == page else f"prof_page_{viewer_id}_{target_id}_{p}"
-        )
-        for p in range(3)
-    ]
-    kb_rows = []
-    if viewer_id == uid and page == 0:
-        daily_available = True
-        if last_daily:
-            try:
-                daily_available = datetime.now() - datetime.fromisoformat(last_daily) >= DAILY_COOLDOWN
-            except (TypeError, ValueError):
-                pass
-        if daily_available:
-            kb_rows.append([InlineKeyboardButton(text="🎁 Бонус", callback_data="prof_daily")])
-    kb_rows.append(nav_row)
-    kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
-
-    if page == 0:
-        balance = data["msg_count"] or 0
-        if data["marriage_id"] is not None:
-            balance = data["marriage_balance"] or 0
-        bank_info = bank_get(uid)
-        lvl = calc_level(balance)
-        nick = data["nick"]
-        display_name = _clean_name(nick) if nick else safe_fname
-        rep = data["reputation"] or 0
-        profanity_line = "\n⚠️ <b>Этот пользователь матерится</b>" if data["has_profanity_mark"] else ""
-        marriage_line = ""
-        if data["marriage_id"] is not None:
-            spouse_id = data["user2_id"] if data["user1_id"] == uid else data["user1_id"]
-            spouse_name = data["spouse_nick"] or (
-                f"@{data['spouse_username']}" if data["spouse_username"] else
-                data["spouse_full_name"] or f"ID:{spouse_id}"
+            await message.answer_photo(
+                photo=photo_id, caption=text, parse_mode="HTML",
+                reply_markup=kb, reply_to_message_id=message.message_id
             )
-            spouse_name = html.escape(str(spouse_name))
-            married_at = data["married_at"]
-            days = 0
-            if married_at:
-                try:
-                    days = (datetime.now() - datetime.fromisoformat(married_at)).days
-                except (TypeError, ValueError):
-                    pass
-            marriage_line = f"\n💍 В браке с <b>{spouse_name}</b> ({days} дн.)"
-
-        reg_date_str = "—"
-        if registered_at:
-            try:
-                reg_date_str = datetime.fromisoformat(registered_at).strftime("%d.%m.%Y")
-            except (TypeError, ValueError):
-                pass
-
-        E_USER, E_MONEY, E_BANK = _pr(use_premium, "user"), _pr(use_premium, "money"), _pr(use_premium, "bank")
-        E_STAR, E_LEVEL = _pr(use_premium, "star"), _pr(use_premium, "level")
-        text = (
-            f"{E_USER} <b>{safe_fname}</b> | ID: <code>{custom_id}</code>\n"
-            f"{E_MONEY} Баланс: <b>{balance:,}</b> msg\n"
-            f"{E_BANK} Банк: <b>{bank_info['balance']:,}</b> msg\n"
-            f"👻 Имя: <b>{display_name}</b>{profanity_line}\n"
-            f"{E_STAR} Репутация: <b>{rep}</b>{marriage_line}\n"
-            f"📅 Регистрация: <b>{reg_date_str}</b>\n\n"
-            f"{E_LEVEL} Уровень: <b>{lvl['level']}</b> — {lvl['title']}\n"
-            f"✨ msg: <b>{lvl['current_progress']:,}/{lvl['next_required']:,}</b>"
-        )
-    elif page == 1:
-        vip_line = "нет"
-        if vip_until:
-            try:
-                until = datetime.fromisoformat(vip_until)
-                if until > datetime.now():
-                    vip_line = f"до {until.strftime('%d.%m.%Y %H:%M')}"
-            except (TypeError, ValueError):
-                pass
-        streak = data["daily_streak"] or 0
-        daily_line = "✅ доступен"
-        if last_daily:
-            try:
-                elapsed = datetime.now() - datetime.fromisoformat(last_daily)
-                if elapsed < DAILY_COOLDOWN:
-                    remaining = DAILY_COOLDOWN - elapsed
-                    daily_line = f"⏱️ {remaining.seconds // 3600}ч {(remaining.seconds % 3600) // 60}м"
-     @dp.message(Command("paysupport"))
-async def cmd_paysupport(message: Message):
-    log_cmd("💬 /paysupport", message)
-    await message.answer(
-        "💬 <b>Поддержка по платежам перенесена.</b>\n\n"
-        "Открой @AminaPaymentsGame или напишите владельцу @AntonVodka, "
-        "если возникла проблема с уже совершённой оплатой.",
-        parse_mode="HTML",
-        reply_markup=payments_bot_keyboard(),
-    )
+            return
+        except Exception as e:
+            print(f"[PROFILE] Ошибка отправки фото: {e}")
 
     # Fallback: текст без фото
     try:
@@ -5793,6 +5635,7 @@ async def cmd_paysupport(message: Message):
             plain[:4000], reply_markup=kb,
             reply_to_message_id=message.message_id
         )
+
 
 
 @dp.callback_query(lambda c: c.data.startswith("prof_page_"))
