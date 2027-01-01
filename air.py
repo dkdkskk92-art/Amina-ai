@@ -511,7 +511,7 @@ dp = Dispatcher()
 
 class BankDailyActivityMiddleware(BaseMiddleware):
     """Считает все входящие сообщения пользователей во всех чатах бота."""
-    async def __call__(self, handler, event, data):
+    async def __call__(self, handler, event: Message, data: Dict[str, Any]):
         if isinstance(event, Message) and event.from_user and not event.from_user.is_bot:
             try:
                 await asyncio.to_thread(bank_record_daily_message, event.from_user.id)
