@@ -1042,6 +1042,7 @@ async def cmd_addbank(message: Message):
     ensure_user_by_id(target_id)
     new_balance = bank_admin_add(target_id, amount)
     await asyncio.to_thread(log_transaction, message.from_user.id, target_id, amount, "admin_bank_add")
+    await _send_bank_log("админское пополнение", target_id, amount, new_balance, actor_id=message.from_user.id)
 
     await message.answer(
         f"🏦 <b>Начислено в банк</b>\n"
@@ -1075,6 +1076,7 @@ async def cmd_rembank(message: Message):
     ensure_user_by_id(target_id)
     new_balance = bank_admin_remove(target_id, amount)
     await asyncio.to_thread(log_transaction, message.from_user.id, target_id, -amount, "admin_bank_rem")
+    await _send_bank_log("админское списание", target_id, -amount, new_balance, actor_id=message.from_user.id)
 
     await message.answer(
         f"🏦 <b>Списано из банка</b>\n"
@@ -9629,7 +9631,26 @@ PREM_TIME  = ""  # в наборе нет точного эмодзи песоч
 #  /bank, /bankput, /banktake
 # =================================
 
-BANK_PHOTO = "AgACAgIAAxkBAAIKimrKE3d0E9-9E7T83gHn_DRKCx_WAAIvH2sbJWsQSq4FP9M8Qc37AQADAgADeAADPQQ"
+BANK_PHOTO = "AgACAgIAAxkBAAIEdGs3bzJVgtmwKjc6CJwUxiDH1WoGAAJCJGsbYkHASVrbxgvfAvqdAQADAgADeAADPQQ"
+BANK_LOG_CHAT_ID = -1005883643611
+
+
+async def _send_bank_log(action: str, user_id: int, amount: int, bank_balance: int, wallet_balance: int | None = None, actor_id: int | None = None):
+    """Отправляет запись об успешной операции банка в служебный чат."""
+    lines = [
+        f"🏦 <b>Операция банка: {action}</b>",
+        f"└─ Пользователь: <a href=\"tg://user?id={user_id}\">{user_id}</a>",
+        f"└─ Сумма: <b>{amount:+,}</b> msg",
+        f"└─ Остаток в банке: <b>{bank_balance:,}</b> msg",
+    ]
+    if wallet_balance is not None:
+        lines.append(f"└─ Остаток в кошельке: <b>{wallet_balance:,}</b> msg")
+    if actor_id is not None:
+        lines.append(f"└─ Выполнил: <a href=\"tg://user?id={actor_id}\">{actor_id}</a>")
+    try:
+        await bot.send_message(BANK_LOG_CHAT_ID, "\n".join(lines), parse_mode="HTML")
+    except Exception as exc:
+        print(f"[BANK_LOG] Не удалось отправить лог: {exc}")
 
 # -----------------------------------
 def build_bank_text_and_kb(user_id):
@@ -9949,6 +9970,7 @@ async def cb_bank_add_confirm(callback: CallbackQuery):
         await callback.answer(f"❌ {info.replace('<b>', '').replace('</b>', '')}", show_alert=True)
         return
 
+    await _send_bank_log("пополнение", owner_id, amount, new_bank, new_wallet)
     text, kb = build_bank_text_and_kb(owner_id)
 
     try:
@@ -10154,6 +10176,7 @@ async def cmd_bankput(message: Message):
             await message.answer(f"{E_ERR} {info}", parse_mode="HTML")
         return
 
+    await _send_bank_log("пополнение", user.id, amount, new_bank, new_wallet)
     await message.answer(
         f"{E_CHECK} <b>Положено в банк</b>\n"
         f"└─ Внесено: <b>{amount:,}</b> msg\n"
@@ -10188,6 +10211,7 @@ async def cb_bank_put_suggest(callback: CallbackQuery):
         await callback.answer(f"❌ {info.replace('<b>', '').replace('</b>', '')}", show_alert=True)
         return
 
+    await _send_bank_log("пополнение", owner_id, amount, new_bank, new_wallet)
     # Меняем сообщение на успешное
     try:
         await callback.message.edit_text(
@@ -10261,6 +10285,7 @@ async def cmd_banktake(message: Message):
         await message.answer(f"{E_ERR} {info}", parse_mode="HTML")
         return
 
+    await _send_bank_log("снятие", user.id, -amount, new_bank, new_wallet)
     await message.answer(
         f"{E_CHECK} <b>Снято из банка</b>\n"
         f"└─ Снято: <b>{amount:,}</b> msg\n"
@@ -10289,6 +10314,7 @@ async def cb_bank_put(callback: CallbackQuery):
         await callback.answer(f"❌ {info}", show_alert=True)
         return
 
+    await _send_bank_log("пополнение", user_id, amount, new_bank, new_wallet)
     text, kb = build_bank_text_and_kb(user_id)
 
     try:
@@ -10330,6 +10356,7 @@ async def cb_bank_take_all(callback: CallbackQuery):
         await callback.answer(f"❌ {msg}", show_alert=True)
         return
 
+    await _send_bank_log("снятие", user_id, -amount, new_bank, new_wallet)
     text, kb = build_bank_text_and_kb(user_id)
 
     try:
@@ -10364,6 +10391,7 @@ async def cb_bank_take(callback: CallbackQuery):
         await callback.answer(f"❌ {info}", show_alert=True)
         return
 
+    await _send_bank_log("снятие", user_id, -amount, new_bank, new_wallet)
     text, kb = build_bank_text_and_kb(user_id)
 
     try:
