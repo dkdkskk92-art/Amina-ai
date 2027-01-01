@@ -5828,127 +5828,89 @@ def _pr(use_premium: bool, key: str) -> str:
 
 
 def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
-    """Собирает текст страницы профиля с пагинацией."""
+    """Собирает страницу профиля с минимальным числом обращений к PostgreSQL."""
     ensure_user_by_id(target_id)
-    data = get_user(target_id)
-
+    page = max(0, min(2, page))
+    data = get_profile_snapshot(target_id)
     if not data:
         return None, None
 
-    # Теперь data возвращает 8 элементов
-    uid, uname, fname, _balance_local, vip_until, last_daily, custom_id, registered_at = data
-    
-    balance = get_balance(uid)
-
-    # ─── ЧИСТКА + ЭКРАНИРОВАНИЕ ───
+    uid = data["user_id"]
+    uname = data["username"]
+    fname = data["full_name"]
+    vip_until = data["vip_until"]
+    last_daily = data["last_daily"]
+    custom_id = data["custom_id"]
+    registered_at = data["registered_at"]
     safe_fname = _clean_name(fname, fallback=f"ID:{uid}")
-    safe_uname = _clean_name(uname) if uname else ""
-
     use_premium = is_vip_active(target_id) and is_vip_active(viewer_id)
 
-    PROFILE_PAGES = 3
-    if page < 0:
-        page = 0
-    if page >= PROFILE_PAGES:
-        page = PROFILE_PAGES - 1
-
-    # ─── Навигация ───
-    nav_row = []
-    for p in range(PROFILE_PAGES):
-        if p == page:
-            nav_row.append(InlineKeyboardButton(
-                text=f"• {p + 1} •",
-                callback_data="prof_noop"
-            ))
-        else:
-            nav_row.append(InlineKeyboardButton(
-                text=f"{p + 1}",
-                callback_data=f"prof_page_{viewer_id}_{target_id}_{p}"
-            ))
-
+    nav_row = [
+        InlineKeyboardButton(
+            text=f"• {p + 1} •" if p == page else f"{p + 1}",
+            callback_data="prof_noop" if p == page else f"prof_page_{viewer_id}_{target_id}_{p}"
+        )
+        for p in range(3)
+    ]
     kb_rows = []
-
     if viewer_id == uid and page == 0:
         daily_available = True
         if last_daily:
             try:
-                last_dt = datetime.fromisoformat(last_daily)
-                if datetime.now() - last_dt < DAILY_COOLDOWN:
-                    daily_available = False
-            except ValueError:
+                daily_available = datetime.now() - datetime.fromisoformat(last_daily) >= DAILY_COOLDOWN
+            except (TypeError, ValueError):
                 pass
         if daily_available:
-            kb_rows.append([InlineKeyboardButton(
-                text="🎁 Бонус", callback_data="prof_daily"
-            )])
-
+            kb_rows.append([InlineKeyboardButton(text="🎁 Бонус", callback_data="prof_daily")])
     kb_rows.append(nav_row)
     kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
 
-    # ═══════════════════════════════════════════
-    #  СТРАНИЦА 0 — ОСНОВНОЕ
-    # ═══════════════════════════════════════════
     if page == 0:
-        nick, _ = get_nick(uid)
-
-        safe_nick = _clean_name(nick) if nick else ""
-        display_name = safe_nick or safe_fname
-
-        lvl = get_user_level(uid)
-        rep = get_reputation(uid)
-
+        balance = data["msg_count"] or 0
+        if data["marriage_id"] is not None:
+            balance = data["marriage_balance"] or 0
         bank_info = bank_get(uid)
-
-        spouse_id = get_spouse(uid)
+        lvl = calc_level(balance)
+        nick = data["nick"]
+        display_name = _clean_name(nick) if nick else safe_fname
+        rep = data["reputation"] or 0
+        profanity_line = "\n⚠️ <b>Этот пользователь матерится</b>" if data["has_profanity_mark"] else ""
         marriage_line = ""
-        if spouse_id:
-            spouse_name = _couple_name(spouse_id)
-            married_at = get_marriage_date(uid)
+        if data["marriage_id"] is not None:
+            spouse_id = data["user2_id"] if data["user1_id"] == uid else data["user1_id"]
+            spouse_name = data["spouse_nick"] or (
+                f"@{data['spouse_username']}" if data["spouse_username"] else
+                data["spouse_full_name"] or f"ID:{spouse_id}"
+            )
+            spouse_name = html.escape(str(spouse_name))
+            married_at = data["married_at"]
             days = 0
             if married_at:
                 try:
-                    m_dt = datetime.fromisoformat(married_at)
-                    days = (datetime.now() - m_dt).days
-                except ValueError:
+                    days = (datetime.now() - datetime.fromisoformat(married_at)).days
+                except (TypeError, ValueError):
                     pass
             marriage_line = f"\n💍 В браке с <b>{spouse_name}</b> ({days} дн.)"
 
-        # Форматируем дату регистрации
         reg_date_str = "—"
         if registered_at:
             try:
-                reg_dt = datetime.fromisoformat(registered_at)
-                reg_date_str = reg_dt.strftime("%d.%m.%Y")
-            except ValueError:
+                reg_date_str = datetime.fromisoformat(registered_at).strftime("%d.%m.%Y")
+            except (TypeError, ValueError):
                 pass
 
-        E_USER  = _pr(use_premium, "user")
-        E_MONEY = _pr(use_premium, "money")
-        E_BANK  = _pr(use_premium, "bank")
-        E_STAR  = _pr(use_premium, "star")
-        E_LEVEL = _pr(use_premium, "level")
-
-        profanity_line = ""
-        if has_profanity_mark(uid):
-            profanity_line = "\n⚠️ <b>Этот пользователь матерится</b>"
-
-        # ВЫВОДИМ CUSTOM_ID ВМЕСТО UID
+        E_USER, E_MONEY, E_BANK = _pr(use_premium, "user"), _pr(use_premium, "money"), _pr(use_premium, "bank")
+        E_STAR, E_LEVEL = _pr(use_premium, "star"), _pr(use_premium, "level")
         text = (
             f"{E_USER} <b>{safe_fname}</b> | ID: <code>{custom_id}</code>\n"
             f"{E_MONEY} Баланс: <b>{balance:,}</b> msg\n"
             f"{E_BANK} Банк: <b>{bank_info['balance']:,}</b> msg\n"
             f"👻 Имя: <b>{display_name}</b>{profanity_line}\n"
-            f"{E_STAR} Репутация: <b>{rep}</b>"
-            f"{marriage_line}\n"
-            f"📅 Регистрация: <b>{reg_date_str}</b>\n"
-            f"\n"
+            f"{E_STAR} Репутация: <b>{rep}</b>{marriage_line}\n"
+            f"📅 Регистрация: <b>{reg_date_str}</b>\n\n"
             f"{E_LEVEL} Уровень: <b>{lvl['level']}</b> — {lvl['title']}\n"
             f"✨ msg: <b>{lvl['current_progress']:,}/{lvl['next_required']:,}</b>"
         )
-
-    # ═══════════════════════════════════════════
-    #  СТРАНИЦА 1 — СТАТУС
-    # ═══════════════════════════════════════════
     elif page == 1:
         vip_line = "нет"
         if vip_until:
@@ -5956,89 +5918,90 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
                 until = datetime.fromisoformat(vip_until)
                 if until > datetime.now():
                     vip_line = f"до {until.strftime('%d.%m.%Y %H:%M')}"
-            except ValueError:
+            except (TypeError, ValueError):
                 pass
-
-        streak = get_daily_streak(uid)
+        streak = data["daily_streak"] or 0
         daily_line = "✅ доступен"
         if last_daily:
             try:
-                last_dt = datetime.fromisoformat(last_daily)
-                elapsed = datetime.now() - last_dt
+                elapsed = datetime.now() - datetime.fromisoformat(last_daily)
                 if elapsed < DAILY_COOLDOWN:
                     remaining = DAILY_COOLDOWN - elapsed
-                    h = remaining.seconds // 3600
-                    m = (remaining.seconds % 3600) // 60
-                    daily_line = f"⏱️ {h}ч {m}м"
-            except ValueError:
+                    daily_line = f"⏱️ {remaining.seconds // 3600}ч {(remaining.seconds % 3600) // 60}м"
+            except (TypeError, ValueError):
                 pass
-
-        warn_count = get_warn_count(uid)
-
-        E_VIP  = _pr(use_premium, "vip")
-        E_GIFT = _pr(use_premium, "gift")
-        E_FIRE = _pr(use_premium, "fire")
-        E_WARN = _pr(use_premium, "warn")
-
-        if warn_count >= WARN_LIMIT:
-            warn_line = f"\n{E_WARN} Варны: <b>{warn_count}/{WARN_LIMIT}</b> (лимит!)"
-        elif warn_count > 0:
-            warn_line = f"\n{E_WARN} Варны: <b>{warn_count}/{WARN_LIMIT}</b>"
-        else:
-            warn_line = ""
-
+        warn_count = data["warn_count"] or 0
+        E_VIP, E_GIFT = _pr(use_premium, "vip"), _pr(use_premium, "gift")
+        E_FIRE, E_WARN = _pr(use_premium, "fire"), _pr(use_premium, "warn")
+        warn_line = f"\n{E_WARN} Варны: <b>{warn_count}/{WARN_LIMIT}</b>" + (" (лимит!)" if warn_count >= WARN_LIMIT else "") if warn_count > 0 else ""
         text = (
-            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n"
-            f"{E_VIP} <b>СТАТУС</b>\n"
+            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n{E_VIP} <b>СТАТУС</b>\n"
             f"▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱\n\n"
             f"{E_VIP} VIP: <b>{vip_line}</b>\n"
             f"{E_GIFT} /daily: <b>{daily_line}</b>\n"
-            f"{E_FIRE} Streak: <b>{streak}/7</b>"
-            f"{warn_line}"
+            f"{E_FIRE} Streak: <b>{streak}/7</b>{warn_line}"
         )
-
-    # ═══════════════════════════════════════════
-    #  СТРАНИЦА 2 — ПРОГРЕСС
-    # ═══════════════════════════════════════════
     else:
         rank = get_user_rank(uid)
-
-        ach_count = get_achievement_count(uid)
-        ach_list = get_user_achievements(uid)
+        unlocked = set(data["achievement_ids"] or [])
+        ach_count = data["achievement_count"] or 0
         ach_emojis = []
-        for ach_id in ach_list[:10]:
+        for ach_id in list(unlocked)[:10]:
             info = get_achievement_info(ach_id)
             if info:
                 ach_emojis.append(info[0])
         ach_emojis_line = " ".join(ach_emojis) if ach_emojis else "нет"
+        balance = data["marriage_balance"] if data["marriage_id"] is not None else data["msg_count"]
+        stats = {
+            "total_messages": data["total_messages"] or 0,
+            "total_casino_games": data["total_casino_games"] or 0,
+            "total_casino_losses": data["total_casino_losses"] or 0,
+            "total_robs": data["total_robs"] or 0,
+            "total_gifts_sent": data["total_gifts_sent"] or 0,
+            "total_duel_wins": data["total_duel_wins"] or 0,
+        }
+        next_ach = None
+        for ach_id, emoji, name, field, threshold in ACHIEVEMENTS:
+            if ach_id in unlocked:
+                continue
+            if field == "msg_count":
+                current = balance or 0
+            elif field == "daily_streak":
+                current = data["daily_streak"] or 0
+            elif field == "top_rank":
+                current = 1 if rank == 1 and (balance or 0) > 0 else 0
+            elif field == "marriage_days":
+                try:
+                    current = max(0, (datetime.now() - datetime.fromisoformat(data["married_at"])).days) if data["married_at"] else 0
+                except (TypeError, ValueError):
+                    current = 0
+            elif field == "bank_balance":
+                current = bank_get(uid)["balance"]
+            else:
+                current = stats.get(field, 0)
+            percent = min(100, int((current / threshold) * 100)) if threshold > 0 else 0
+            next_ach = (ach_id, emoji, name, current, threshold, percent)
+            break
 
-        E_TROPHY = _pr(use_premium, "trophy")
-        E_MEDAL  = _pr(use_premium, "medal")
-
-        next_ach = get_next_achievement(uid)
+        E_TROPHY, E_MEDAL = _pr(use_premium, "trophy"), _pr(use_premium, "medal")
         if next_ach:
-            (n_id, n_emoji, n_name, n_current, n_threshold, n_percent) = next_ach
+            _, n_emoji, n_name, n_current, n_threshold, n_percent = next_ach
             filled_ach = int(n_percent / 10)
             ach_bar = "▰" * filled_ach + "▱" * (10 - filled_ach)
-            safe_ach_name = html.escape(n_name)
             next_block = (
                 f"\n\n🎯 <b>Следующее:</b>\n"
-                f"└─ {n_emoji} «{safe_ach_name}»: {n_current:,}/{n_threshold:,}\n"
+                f"└─ {n_emoji} «{html.escape(n_name)}»: {n_current:,}/{n_threshold:,}\n"
                 f"└─ {ach_bar} {n_percent}%"
             )
         else:
             next_block = f"\n\n{E_TROPHY} <b>Все достижения открыты!</b>"
-
         text = (
-            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n"
-            f"{E_TROPHY} <b>ПРОГРЕСС</b>\n"
+            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n{E_TROPHY} <b>ПРОГРЕСС</b>\n"
             f"▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱\n\n"
             f"{E_TROPHY} Место в топе: <b>#{rank}</b>\n"
             f"{E_MEDAL} Достижения: <b>{ach_count}/{len(ACHIEVEMENTS)}</b>\n"
-            f"└─ {ach_emojis_line}"
-            f"{next_block}"
+            f"└─ {ach_emojis_line}{next_block}"
         )
-
     return text, kb
 
 
