@@ -87,7 +87,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     calc_level, get_user_level,
     add_ban, get_active_ban, remove_ban, list_bans,
     bank_get, bank_put, bank_take, bank_ensure,
-    get_nick, set_nick,
+    get_nick, get_profile_snapshot, set_nick,
     get_title, set_title, clear_title,
     get_last_rob, set_last_rob,
     give_vip, remove_vip,
@@ -5843,7 +5843,13 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
     custom_id = data["custom_id"]
     registered_at = data["registered_at"]
     safe_fname = _clean_name(fname, fallback=f"ID:{uid}")
-    use_premium = is_vip_active(target_id) and is_vip_active(viewer_id)
+    target_vip = False
+    if vip_until:
+        try:
+            target_vip = datetime.fromisoformat(vip_until) > datetime.now()
+        except (TypeError, ValueError):
+            pass
+    use_premium = target_vip and is_vip_active(viewer_id)
 
     nav_row = [
         InlineKeyboardButton(
