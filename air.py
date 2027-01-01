@@ -4028,7 +4028,11 @@ async def cb_bank_prestige_info(callback: CallbackQuery):
     else:
         buttons.append([InlineKeyboardButton(text="Пока недоступно", callback_data="bank_prestige_unavailable")])
     buttons.append([InlineKeyboardButton(text="◀️ Назад", callback_data=f"bank_back_{user_id}")])
-    await callback.message.edit_caption(caption=text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)) if callback.message.photo else await callback.message.edit_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+    markup = InlineKeyboardMarkup(inline_keyboard=buttons)
+    if callback.message.photo:
+        await callback.message.edit_caption(caption=text, parse_mode="HTML", reply_markup=markup)
+    else:
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
     await callback.answer()
 
 
@@ -4056,7 +4060,10 @@ async def cb_bank_prestige_confirm(callback: CallbackQuery):
         f"🔥 Сгорело: <b>{result['lost']:,}</b> msg\n"
         f"🏦 Перенесено: <b>{result['carried']:,}</b> msg"
     )
-    await callback.message.edit_text(text, parse_mode="HTML")
+    if callback.message.photo:
+        await callback.message.edit_caption(caption=text, parse_mode="HTML")
+    else:
+        await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Престиж повышен!")
 
 
