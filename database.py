@@ -731,7 +731,6 @@ def get_profile_snapshot(user_id: int) -> dict | None:
             "sp.username, sp.full_name, sp.nick, "
             "COALESCE((SELECT COUNT(*) FROM warns w WHERE w.user_id = u.user_id), 0), "
             "COALESCE((SELECT COUNT(*) FROM achievements a WHERE a.user_id = u.user_id), 0), "
-            "COALESCE((SELECT array_agg(a.ach_id) FROM achievements a WHERE a.user_id = u.user_id), ARRAY[]::text[]), "
             "COALESCE(us.total_messages, 0), COALESCE(us.total_casino_games, 0), "
             "COALESCE(us.total_casino_losses, 0), COALESCE(us.total_robs, 0), "
             "COALESCE(us.total_gifts_sent, 0), COALESCE(us.total_duel_wins, 0), "
@@ -753,11 +752,17 @@ def get_profile_snapshot(user_id: int) -> dict | None:
             "daily_streak", "marriage_id", "user1_id", "user2_id",
             "marriage_balance", "married_at", "spouse_username",
             "spouse_full_name", "spouse_nick", "warn_count", "achievement_count",
-            "achievement_ids", "total_messages", "total_casino_games",
-            "total_casino_losses", "total_robs", "total_gifts_sent",
-            "total_duel_wins", "has_profanity_mark"
+            "total_messages", "total_casino_games", "total_casino_losses",
+            "total_robs", "total_gifts_sent", "total_duel_wins",
+            "has_profanity_mark"
         )
-        return dict(zip(keys, row))
+        result = dict(zip(keys, row))
+        cur.execute(
+            "SELECT ach_id FROM achievements WHERE user_id = %s ORDER BY unlocked_at",
+            (user_id,)
+        )
+        result["achievement_ids"] = [item[0] for item in cur.fetchall()]
+        return result
     finally:
         release_conn(conn)
 
