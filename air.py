@@ -5460,7 +5460,7 @@ def get_package_by_stars(stars: int):
 #  Telegram Stars purchases moved to @AminaPaymentsGame
 # ====================================
 
-PAYMENTS_BOT_URL = "https://t.me/AminaPaymentsGame"
+PAYMENTS_BOT_URL = "https://t.me/AminaPaymentsGame?start=AminaPayments"
 
 
 def payments_bot_keyboard():
