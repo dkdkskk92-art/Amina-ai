@@ -6339,7 +6339,9 @@ def _build_top_page(category: str, viewer_id: int) -> tuple:
             uid = row[0]
             if uid == BOT_TREASURY_ID:
                 continue
-            balance = row[-1]
+            balance = row[3]
+            prestige_index = min(max(int(row[4] or 0), 0), len(BANK_PRESTIGE) - 1)
+            prestige = BANK_PRESTIGE[prestige_index]
             medal = _top_medal(i)
             name = _format_top_name(uid)
             if is_married(uid):
@@ -6352,7 +6354,10 @@ def _build_top_page(category: str, viewer_id: int) -> tuple:
                 balance_text = f"{balance:,}"
 
             marker = " ← ты" if uid == viewer_id else ""
-            lines.append(f"{medal} {name} — <b>{balance_text}</b> msg{marker}")
+            lines.append(
+                f"{medal} {name} — <b>{balance_text}</b> msg · "
+                f"{prestige['name']} ({prestige['rate'] * 100:g}%/день){marker}"
+            )
 
         # Твоё место
         try:
@@ -6372,9 +6377,13 @@ def _build_top_page(category: str, viewer_id: int) -> tuple:
             if rank > limit:
                 hide = is_hide_balance_active(viewer_id)
                 my_text = "▒▒▒▒▒" if hide else f"{my_bank:,}"
+                my_info = bank_get(viewer_id)
                 lines.append("")
                 lines.append("━━━━━━━━━━━━━━━")
-                lines.append(f"👤 Ты: <b>#{rank}</b> — {my_text} msg")
+                lines.append(
+                    f"👤 Ты: <b>#{rank}</b> — {my_text} msg · "
+                    f"{my_info['prestige_name']} ({my_info['rate'] * 100:g}%/день)"
+                )
                 lines.append("━━━━━━━━━━━━━━━")
         except Exception as e:
             print(f"[TOP] Ошибка ранга банка: {e}")
