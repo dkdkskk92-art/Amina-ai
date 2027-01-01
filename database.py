@@ -1646,7 +1646,7 @@ def get_top_bank(limit: int = 10):
     conn = get_conn()
     cur = conn.cursor()
     cur.execute(
-        "SELECT b.user_id, u.username, u.full_name, b.balance "
+        "SELECT b.user_id, u.username, u.full_name, b.balance, b.prestige "
         "FROM banks b "
         "LEFT JOIN users u ON u.user_id = b.user_id "
         "WHERE b.balance > 0 AND b.user_id != %s "
