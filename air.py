@@ -9648,7 +9648,7 @@ async def _send_bank_log(action: str, user_id: int, amount: int, bank_balance: i
     if actor_id is not None:
         lines.append(f"└─ Выполнил: <a href=\"tg://user?id={actor_id}\">{actor_id}</a>")
     try:
-        await bot.send_message(BANK_LOG_CHAT_ID, "\\n".join(lines), parse_mode="HTML")
+        await bot.send_message(BANK_LOG_CHAT_ID, "\n".join(lines), parse_mode="HTML")
     except Exception as exc:
         print(f"[BANK_LOG] Не удалось отправить лог: {exc}")
 
@@ -10315,7 +10315,6 @@ async def cb_bank_put(callback: CallbackQuery):
         return
 
     await _send_bank_log("пополнение", user_id, amount, new_bank, new_wallet)
-    await _send_bank_log("снятие", user_id, -amount, new_bank, new_wallet)
     text, kb = build_bank_text_and_kb(user_id)
 
     try:
@@ -10357,6 +10356,7 @@ async def cb_bank_take_all(callback: CallbackQuery):
         await callback.answer(f"❌ {msg}", show_alert=True)
         return
 
+    await _send_bank_log("снятие", user_id, -amount, new_bank, new_wallet)
     text, kb = build_bank_text_and_kb(user_id)
 
     try:
@@ -10391,6 +10391,7 @@ async def cb_bank_take(callback: CallbackQuery):
         await callback.answer(f"❌ {info}", show_alert=True)
         return
 
+    await _send_bank_log("снятие", user_id, -amount, new_bank, new_wallet)
     text, kb = build_bank_text_and_kb(user_id)
 
     try:
