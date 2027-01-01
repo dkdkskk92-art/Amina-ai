@@ -3778,6 +3778,7 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
             f"{E_USER} <b>{fname}</b> | <code>{uid}</code>\n"
             f"{E_MONEY} Баланс: <b>{balance:,}</b> msg\n"
             f"{E_BANK} Банк: <b>{bank_info['balance']:,}</b> msg\n"
+            f"└─ {bank_info['prestige_name']}: <b>{bank_info['rate'] * 100:g}% в сутки</b>\n"
             f"👻 Имя: <b>{display_name}</b>\n"
             f"{profanity_line}"
             f"{E_STAR} Репутация: <b>{rep}</b>\n"
@@ -3892,130 +3893,6 @@ async def _get_avatar_photo(user_id: int, viewer_id: int, target_vip: bool):
         return FALLBACK_PHOTO
     return FALLBACK_PHOTO
 
-
-def build_bank_text_and_kb(user_id):
-    """Собирает главный экран /bank."""
-    bank_ensure(user_id)
-    info = bank_get(user_id)
-    vip = is_vip_active(user_id)
-    rate = 0.02 if vip else 0.01
-    interval_hours = 2 if vip else 4
-    rate_text = ("2%" if vip else "1%") + f" каждые {interval_hours} ч."
-
-    # ─── Премиум только для VIP ───
-    def e(emoji_id, fallback):
-        return _p(_legacy_id, fallback) if vip else fallback
-
-    E_BANK  = e(PREM_BANK, "🏦")
-    E_MONEY = e(PREM_MONEY, "💰")
-    E_RATE  = e(PREM_RATE, "📈")
-
-    vip_mark = f' {_p(PREM_TOP1, "👑")}' if vip else ""
-
-    balance = info["balance"]
-    total_earned = info["total_earned"]
-    earned_now = info["earned_now"]
-
-    # ─── Прогноз на 10ч и 24ч с учётом периодичности ───
-    payouts_10h = 10 // interval_hours
-    payouts_24h = 24 // interval_hours
-    if balance > 0:
-        forecast_10h = int(balance * ((1 + rate) ** payouts_10h - 1))
-        forecast_24h = int(balance * ((1 + rate) ** payouts_24h - 1))
-    else:
-        forecast_10h = 0
-        forecast_24h = 0
-
-    # ─── Время до следующего начисления ───
-    now_kr = datetime.now(timezone(timedelta(hours=7))).replace(tzinfo=None)
-    try:
-        last_interest = datetime.fromisoformat(info["last_interest_at"])
-    except (TypeError, ValueError):
-        last_interest = now_kr
-    interval_seconds = interval_hours * 3600
-    elapsed_seconds = max(0, int((now_kr - last_interest).total_seconds()))
-    remaining_seconds = interval_seconds - (elapsed_seconds % interval_seconds)
-    hours_left, remainder = divmod(remaining_seconds, 3600)
-    minutes_left = (remainder + 59) // 60
-
-    # Прогресс-бар (10 сегментов)
-    progress = min(1, (elapsed_seconds % interval_seconds) / interval_seconds)
-    filled = min(10, int(progress * 10))
-    bar = "▰" * filled + "▱" * (10 - filled)
-
-    # ─── Место в топе банков ───
-    try:
-        conn = pg()
-        cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM banks WHERE balance > %s", (balance,))
-        rank = cur.fetchone()[0] + 1
-        pg_close(conn)
-
-        if rank == 1:
-            rank_line = f"└─ 🥇 <b>Ты в топе банков!</b>"
-        else:
-            rank_line = f"└─ 🏆 Место в топе: <b>#{rank}</b>"
-    except Exception:
-        rank_line = ""
-
-    # ─── Сборка текста ───
-    lines = [
-        f"{E_BANK} <b>Твой банк</b>{vip_mark}",
-        "",
-        f"└─ {E_MONEY} На счету: <b>{balance:,}</b> msg",
-        f"└─ {E_RATE} Ставка: <b>{rate_text}</b>",
-        "",
-    ]
-
-    if balance > 0:
-        lines.append(f"📊 <b>Прогноз:</b>")
-        lines.append(f"└─ За 10ч: <b>+{forecast_10h:,}</b> msg")
-        lines.append(f"└─ За 24ч: <b>+{forecast_24h:,}</b> msg")
-        lines.append("")
-
-    time_left_text = f"{hours_left} ч. {minutes_left} мин." if hours_left else f"{minutes_left} мин."
-    lines.append(f"⏳ <b>До начисления:</b> {time_left_text}")
-    lines.append(f"{bar}")
-
-    if earned_now > 0:
-        lines.append("")
-        lines.append(f"💵 Начислено сейчас: <b>+{earned_now:,}</b> msg")
-
-    if total_earned > 0:
-        lines.append("")
-        lines.append(f"✅ Всего заработано: <b>{total_earned:,}</b> msg")
-
-    if rank_line:
-        lines.append("")
-        lines.append(rank_line)
-
-    text = "\n".join(lines)
-
-    # ─── Кнопки ───
-    kb_rows = []
-
-    wallet = get_balance(user_id)
-    if wallet > 0:
-        kb_rows.append([
-            InlineKeyboardButton(
-                text="📥 Положить",
-                callback_data=f"bank_add_{user_id}"
-            ),
-            InlineKeyboardButton(
-                text=f"📤 Снять всё",
-                callback_data=f"bank_take_all_{user_id}"
-            ),
-        ])
-    elif balance > 0:
-        kb_rows.append([
-            InlineKeyboardButton(
-                text=f"📤 Снять всё ({balance:,})",
-                callback_data=f"bank_take_all_{user_id}"
-            ),
-        ])
-
-    kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
-    return text, kb
 
 # ======================================
 #  КОНСТАНТЫ
@@ -4942,7 +4819,7 @@ HELP_CATEGORIES = {
             "💵 <code>/profile</code> — посмотреть кошелёк, баланс, банк и уровень.\n"
             "💬 <b>Заработок:</b> пиши сообщения в чате — за подходящие сообщения начисляется msg с защитой от частых начислений.\n"
             "🎁 <code>/daily</code> — забрать ежедневный бонус раз в 24 часа: 500 msg обычному игроку или 2 000 VIP. Каждый 7-й день серии — 2 500/5 000 msg. Если пропустить больше 27 часов, серия сбросится.\n"
-            "🏦 <code>/bank</code> — посмотреть накопления и начисления процентов. Обычным: 1% каждые 4 часа, VIP: 2% каждые 2 часа. Для начисления нужна активность за последний час.\n"
+            "🏦 <code>/bank</code> — ежедневные проценты по престижу: 3%, 5%, 6%, 8%, 10% или 15% от баланса. Обычным нужно 20 сообщений за сутки (с 00:00 до 00:00), VIP начисление получает автоматически. При повышении престижа 50% баланса переносится на новый уровень.\n"
             "📥 <code>/bankput [сумма]</code> — положить msg в банк. Без суммы откроется меню.\n"
             "📤 <code>/banktake [сумма]</code> — снять msg из банка. Без суммы откроется меню.\n"
             "🏆 <code>/top</code> — рейтинг по кошельку. Дополнительно: <code>/top bank</code> — рейтинг банков, <code>/top streak</code> — серии ежедневных бонусов.\n"
@@ -6733,8 +6610,8 @@ def _build_couple_main(viewer_id: int) -> tuple:
         f"💰 Общий счёт: <b>{info['balance']:,}</b> msg\n"
         f"🏆 Место: <b>{rank_medal}</b>\n\n"
         f"🏦 <b>Личные банки:</b>\n"
-        f"└─ {name1}: <b>{info['bank1']:,}</b> msg\n"
-        f"└─ {name2}: <b>{info['bank2']:,}</b> msg\n\n"
+        f"└─ {name1}: <b>{info['bank1']:,}</b> msg · {info['bank1_prestige']} ({info['bank1_rate'] * 100:g}%/день)\n"
+        f"└─ {name2}: <b>{info['bank2']:,}</b> msg · {info['bank2_prestige']} ({info['bank2_rate'] * 100:g}%/день)\n\n"
         f"💍 Свадебный кейс: <b>{case_line}</b>\n"
         f"└─ Открыть: /cases → стр. 6"
     )
@@ -7757,7 +7634,7 @@ async def cmd_vipinfo(message: Message):
             f"⚡ <b>Ускоренный доход:</b>\n└─ +1 msg раз в 1 сек\n"
             f"🎰 <b>Быстрое казино:</b>\n└─ Кулдаун 10 сек\n"
             f"🎱 <b>Быстрый магический шар:</b>\n└─ Кулдаун 2 мин (вместо 5)\n"
-            f"🏦 <b>Улучшенный банк:</b>\n└─ 2% каждые 2 часа (обычным — 1% каждые 4 часа)\n└─ Лимит: 1 000 000 msg\n"
+            f"🏦 <b>Банк:</b>\n└─ Ежедневные проценты по престижу: от 3% до 15%\n└─ Начисление автоматически, без требования 20 сообщений\n"
             f"🎁 <b>Двойной daily:</b>\n└─ 2 000 msg\n└─ 7-й день: 5 000 msg\n"
             f"🎭 <b>Безлимитный ник</b>\n"
             f"👑 <b>Продлить:</b> /buyvip [недели]",
@@ -7768,7 +7645,7 @@ async def cmd_vipinfo(message: Message):
             "👑 <b>VIP-подписка</b>\n"
             "Что даёт VIP:\n"
             "🎰 Кулдаун казино 10 сек | 🎱 Кулдаун /ball 2 мин (вместо 5)\n"
-            "🏦 Банк 2% каждые 2 часа | 🎁 Daily: 2 000 msg, 7-й день — 5 000 msg\n"
+            "🏦 Банк: ежедневное начисление автоматически, без требования 20 сообщений | 🎁 Daily: 2 000 msg, 7-й день — 5 000 msg\n"
             "🎭 Безлимитный /nick\n"
             "💰 <b>Цена:</b> 4000 msg / 7 дней\n"
             "└─ Купить: /buyvip [недели]",
