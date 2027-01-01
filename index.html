@@ -420,9 +420,13 @@
     
     <div id="screen-shop" class="app-container" style="display: none;">
         <div id="newyear-shop-banner"></div>
-        <div class="card" style="text-align: center;"><h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">workspace_premium</span> VIP Подписка</h2></div>
+        <div class="card" style="text-align: center;"><h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">workspace_premium</span> VIP Подписка</h2><p style="color:var(--text-muted);margin-bottom:0;">Покупка за игровую валюту msg</p></div>
         <div id="vip-list"></div>
-        <div class="card"><h2 style="margin-top:0; text-align:center;"><span class="material-icon" aria-hidden="true">payments</span> Покупка msg</h2><div id="stars-list"></div></div>
+        <div class="card" style="text-align:center;">
+            <h2 style="margin-top:0;"><span class="material-icon" aria-hidden="true">payments</span> Оплата перенесена</h2>
+            <p>Пополнение msg за Telegram Stars, покупка VIP за Stars и легендарного кейса теперь доступны в отдельном боте.</p>
+            <button class="btn" type="button" onclick="tg.openTelegramLink('https://t.me/AminaPaymentsGame?start=AminaPayments')">Перейти в @AminaPaymentsGame</button>
+        </div>
     </div>
 
     <div id="screen-settings" class="app-container" style="display: none;">
@@ -798,7 +802,7 @@
             return '<p><s style="opacity:.58;">' + amount.toLocaleString() + ' ' + suffix + '</s> <b style="color:#168bd2;">' + salePrice(amount).toLocaleString() + ' ' + suffix + '</b></p><small style="color:#168bd2;font-weight:800;"><span class="material-icon" aria-hidden="true">sell</span> −30%</small>';
         }
         function renderNewYearBanners() {
-            const banner = '<div class="card" style="text-align:center;border:1px solid rgba(120,205,255,.8);background:linear-gradient(135deg,rgba(190,230,255,.32),rgba(70,150,220,.16));"><h3 style="margin:0 0 6px;"><span class="material-icon" aria-hidden="true">celebration</span> Новогодняя распродажа</h3><div style="font-size:22px;font-weight:900;color:#168bd2;">−30% на покупки</div><p style="margin:6px 0 0;">За msg и Telegram Stars · до 4 января</p></div>';
+            const banner = '<div class="card" style="text-align:center;border:1px solid rgba(120,205,255,.8);background:linear-gradient(135deg,rgba(190,230,255,.32),rgba(70,150,220,.16));"><h3 style="margin:0 0 6px;"><span class="material-icon" aria-hidden="true">celebration</span> Новогодняя распродажа</h3><div style="font-size:22px;font-weight:900;color:#168bd2;">−30% на покупки</div><p style="margin:6px 0 0;">На покупки за msg · до 4 января</p></div>';
             const active = isNewYearSaleActive();
             const shopBanner = document.getElementById('newyear-shop-banner');
             const gamesBanner = document.getElementById('newyear-games-banner');
@@ -815,32 +819,21 @@
                 </div>
             `;
             const cases = [
-                {id: "case", name: "<span class='material-icon' aria-hidden='true'>redeem</span> Обычный", price: 950}, {id: "rarecase", name: "<span class='material-icon' aria-hidden='true'>diamond</span> Редкий", price: 4500},
+                {id: "case", name: "<span class='material-icon' aria-hidden='true'>redeem</span> Обычный", price: 950},
+                {id: "rarecase", name: "<span class='material-icon' aria-hidden='true'>diamond</span> Редкий", price: 4500},
                 {id: "lcase", name: "<span class='material-icon' aria-hidden='true'>workspace_premium</span> Легендарный", price: 25, stars: true},
                 {id: "petcase", name: "<span class='material-icon' aria-hidden='true'>pets</span> Обычный кейс питомца", price: 5000},
                 {id: "petrarecase", name: "<span class='material-icon' aria-hidden='true'>pets</span> Редкий кейс питомца", price: 15000},
             ];
             let casesHtml = '<div class="card">';
-            cases.forEach(c => { const priceLabel = c.price > 0 ? salePriceMarkup(c.price, c.stars ? '⭐ Telegram Stars' : 'msg') : '<p>Бесплатно</p>'; const buttonLabel = c.stars ? 'Купить' : 'Открыть'; casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4>${priceLabel}</div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">${buttonLabel}</button></div>`; });
-            casesHtml += '</div>';
-            document.getElementById('cases-list').innerHTML = casesHtml;
-
-            const starsPkgs = [
-                {msg: "1 000", stars: 1, bonus: 0},
-                {msg: "5 000", stars: 5, bonus: 0},
-                {msg: "10 000", stars: 10, bonus: 0},
-                {msg: "52 500", stars: 50, bonus: 5},
-                {msg: "110 000", stars: 100, bonus: 10},
-                {msg: "230 000", stars: 200, bonus: 15},
-                {msg: "600 000", stars: 500, bonus: 20},
-                {msg: "1 000 000", stars: 1000, bonus: 0}
-            ];
-            let starsHtml = '';
-            starsPkgs.forEach(p => {
-                const bonusLabel = p.bonus ? `<p><span class="material-icon" aria-hidden="true">redeem</span> Бонус +${p.bonus}%</p>` : '';
-                starsHtml += `<div class="item-card" onclick="buyStars(${p.stars})"><div class="item-info"><h4>${p.msg} msg</h4>${bonusLabel}</div><div style="font-weight: 800; color: #e6a817;">${salePriceMarkup(p.stars, '⭐')}</div></div>`;
+            cases.forEach(c => {
+                const priceLabel = c.stars ? '<p>25 ⭐ · через @AminaPaymentsGame</p>' : salePriceMarkup(c.price, 'msg');
+                const buttonLabel = c.stars ? 'Открыть в боте оплаты' : 'Открыть';
+                casesHtml += `<div class="item-card"><div class="item-info"><h4>${c.name}</h4>${priceLabel}</div><button class="btn" style="width: auto; padding: 8px 16px;" onclick="openCase('${c.id}')">${buttonLabel}</button></div>`;
             });
-            document.getElementById('stars-list').innerHTML = starsHtml;
+            casesHtml += '</div>';
+            const casesList = document.getElementById('cases-list');
+            if (casesList) casesList.innerHTML = casesHtml;
         }
 
         function switchRules(type) {
@@ -921,50 +914,16 @@
             } catch(e) { tg.showAlert('Ошибка сети'); }
         }
 
-        async function buyVipStars() {
-            try {
-                const res = await fetch(`${API_URL}/api/buy_vip_stars`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData } });
-                const data = await res.json();
-                if (data.success) {
-                    tg.openInvoice(data.link, (status) => {
-                        if (status === 'paid') { tg.HapticFeedback.notificationOccurred('success'); setTimeout(() => loadProfile(), 2000); }
-                    });
-                } else tg.showAlert(data.error);
-            } catch(e) { tg.showAlert('Ошибка сети'); }
-        }
-
         async function openCase(caseId) {
             const modal = document.getElementById('modal'); const title = document.getElementById('modal-title'); const body = document.getElementById('modal-body'); const desc = document.getElementById('modal-desc'); const btn = document.getElementById('modal-btn');
             modal.style.display = 'flex';
             if (caseId === 'lcase') {
-                title.innerText = '👑 Легендарный кейс';
-                body.innerHTML = '⭐';
-                desc.innerText = isNewYearSaleActive() ? 'Новогодняя цена: 18 Telegram Stars вместо 25 (скидка 30%). После подтверждения оплаты кейс откроется автоматически.' : 'Открытие стоит 25 Telegram Stars. После подтверждения оплаты кейс откроется автоматически.';
-                btn.style.display = 'block';
-                try {
-                    const res = await fetch(`${API_URL}/api/open_case`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData, 'Content-Type': 'application/json' }, body: JSON.stringify({ case_key: caseId }) });
-                    const data = await res.json();
-                    if (!data.success || !data.payment_required || !data.invoice_link) {
-                        tg.showAlert(data.error || 'Не удалось создать счёт');
-                        closeModal();
-                        return;
-                    }
-                    tg.openInvoice(data.invoice_link, (status) => {
-                        if (status === 'paid') {
-                            tg.HapticFeedback.notificationOccurred('success');
-                            tg.showAlert('Оплата получена! Результат кейса придёт сообщением от бота.');
-                            setTimeout(() => loadProfile(), 1500);
-                        } else if (status === 'failed') {
-                            tg.showAlert('Оплата не прошла. Попробуй ещё раз.');
-                        }
-                        closeModal();
-                    });
-                } catch(e) {
-                    tg.showAlert('Ошибка сети');
-                    closeModal();
-                }
+                closeModal();
+                tg.showAlert('Оплата легендарного кейса перенесена в @AminaPaymentsGame.');
+                tg.openTelegramLink('https://t.me/AminaPaymentsGame?start=AminaPayments');
                 return;
             }
+
             title.innerText = 'Крутим кейс...'; desc.innerText = ''; btn.style.display = 'none';
             const emojis = ['🎁', '🔥', '👋', '🎀', '👜', '👛', '🤑', '🤩', '🥳', '💎', '💰', '🏆', '⭐', '🎰', '👑'];
             let spin = setInterval(() => { let line = []; for(let i=0; i<9; i++) line.push(emojis[Math.floor(Math.random() * emojis.length)]); body.innerHTML = `<div>${line[0]} ${line[1]} ${line[2]}</div><div>${line[3]} ${line[4]} ${line[5]}</div><div>${line[6]} ${line[7]} ${line[8]}</div>`; }, 100);
@@ -1002,17 +961,6 @@
             } catch(e) { clearInterval(spin); title.innerText = 'Ошибка'; mbtn.style.display = 'block'; btn.disabled = false; }
         }
 
-        async function buyStars(stars) {
-            try {
-                const res = await fetch(`${API_URL}/api/buy_stars`, { method: 'POST', headers: { 'X-Telegram-Init-Data': tg.initData, 'Content-Type': 'application/json' }, body: JSON.stringify({ stars: stars }) });
-                const data = await res.json();
-                if (data.success) {
-                    tg.openInvoice(data.link, (status) => {
-                        if (status === 'paid') { tg.HapticFeedback.notificationOccurred('success'); setTimeout(() => loadProfile(), 2000); }
-                    });
-                } else tg.showAlert(data.error);
-            } catch(e) { tg.showAlert('Ошибка сети'); }
-        }
 
         function renamePet() {
             const name = prompt('Введи имя питомца (до 15 символов):');

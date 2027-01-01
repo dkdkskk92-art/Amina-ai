@@ -611,36 +611,11 @@ async def handle_open_case(request):
     is_vip = await asyncio.to_thread(is_vip_active, user_id)
 
     if case_key == "lcase":
-        last_open = await asyncio.to_thread(get_case_cooldown, user_id, case_key)
-        if last_open:
-            try:
-                last_dt = datetime.fromisoformat(last_open)
-                cd_sec = case_data["cooldown_vip"] if is_vip else case_data["cooldown_normal"]
-                remaining = timedelta(seconds=cd_sec) - (datetime.now() - last_dt)
-                if remaining.total_seconds() > 0:
-                    minutes = int(remaining.total_seconds() // 60)
-                    return web.json_response({"error": f"⏳ Легендарный кейс будет доступен через {minutes} мин."}, status=400)
-            except ValueError:
-                pass
-        try:
-            sale_active = new_year_sale_active()
-            stars_price = discounted_price(25, minimum=1) if sale_active else 25
-            invoice_link = await bot.create_invoice_link(
-                title="👑 Легендарный кейс",
-                description=f"Открытие легендарного кейса за {stars_price} Telegram Stars" + (" (скидка 30%)" if sale_active else ""),
-                payload=f"lcase_{user_id}_25_ny" if sale_active else f"lcase_{user_id}_25",
-                provider_token="",
-                currency="XTR",
-                prices=[LabeledPrice(label="Легендарный кейс", amount=stars_price)],
-            )
-            return web.json_response({
-                "success": True,
-                "payment_required": True,
-                "invoice_link": invoice_link,
-            })
-        except Exception as e:
-            print(f"[API] Не удалось создать счёт легендарного кейса: {e}")
-            return web.json_response({"error": "Не удалось создать счёт Stars"}, status=500)
+        return web.json_response({
+            "error": "Оплата перенесена в @AminaPaymentsGame",
+            "payments_bot": "https://t.me/AminaPaymentsGame",
+        }, status=410)
+
     if case_data.get("vip_only") and not is_vip: return web.json_response({"error": "👑 Только для VIP!"}, status=403)
     if case_data.get("is_pet_case"):
         from air import PET_COMMON_CASE, PET_RARE_CASE
@@ -755,55 +730,21 @@ async def handle_buy_vip(request):
     return web.json_response({"success": True, "new_balance": await asyncio.to_thread(get_balance, user_id)})
 
 async def handle_buy_vip_stars(request):
-    init_data = request.headers.get('X-Telegram-Init-Data')
-    user_data = validate_init_data(init_data) if init_data else None
-    if not user_data: return web.json_response({"error": "Auth error"}, status=403)
-    user_id = user_data['id']
-    try:
-        sale_active = new_year_sale_active()
-        stars_price = discounted_price(10, minimum=1) if sale_active else 10
-        invoice_link = await bot.create_invoice_link(
-            title="VIP на 7 дней",
-            description=f"Покупка VIP-статуса на 7 дней за {stars_price} ⭐" + (" (скидка 30%)" if sale_active else ""),
-            payload=f"buyvip_{user_id}_7_ny" if sale_active else f"buyvip_{user_id}_7",
-            provider_token="",
-            currency="XTR",
-            prices=[LabeledPrice(label="VIP", amount=stars_price)]
-        )
-        return web.json_response({"success": True, "link": invoice_link})
-    except Exception as e:
-        return web.json_response({"error": "Ошибка создания счета"}, status=500)
+    return web.json_response({
+        "error": "Покупка VIP за Telegram Stars перенесена в @AminaPaymentsGame",
+        "payments_bot": "https://t.me/AminaPaymentsGame",
+    }, status=410)
+
 
 async def handle_buy_stars_link(request):
-    init_data = request.headers.get('X-Telegram-Init-Data')
-    user_data = validate_init_data(init_data) if init_data else None
-    if not user_data: return web.json_response({"error": "Auth error"}, status=403)
-    user_id = user_data['id']
-    try:
-        data = await request.json()
-        stars = int(data.get('stars'))
-    except: return web.json_response({"error": "Invalid data"}, status=400)
+    return web.json_response({
+        "error": "Покупка msg за Telegram Stars перенесена в @AminaPaymentsGame",
+        "payments_bot": "https://t.me/AminaPaymentsGame",
+    }, status=410)
 
-    package = get_package_by_stars(stars)
-    if not package: return web.json_response({"error": "Пакет не найден"}, status=404)
-    msg_amount = package[0]
-    try:
-        sale_active = new_year_sale_active()
-        stars_price = discounted_price(stars, minimum=1) if sale_active else stars
-        invoice_link = await bot.create_invoice_link(
-            title=f"{msg_amount:,} msg",
-            description=f"Покупка {msg_amount:,} msg за {stars_price} ⭐" + (" (скидка 30%)" if sale_active else ""),
-            payload=f"buymsg_{user_id}_{stars}_ny" if sale_active else f"buymsg_{user_id}_{stars}",
-            provider_token="",
-            currency="XTR",
-            prices=[LabeledPrice(label="msg", amount=stars_price)]
-        )
-        return web.json_response({"success": True, "link": invoice_link})
-    except Exception as e:
-        return web.json_response({"error": "Ошибка создания счета"}, status=500)
 
 # =====================================
-#  ПЛАТЕЖИ (TELEGRAM STARS) — свой токен, свои обработчики
+#  Telegram Stars purchases moved to @AminaPaymentsGame
 # =====================================
 
 async def index_handler(request):
