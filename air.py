@@ -87,7 +87,7 @@ count_rewards_24h, mark_referral_rewarded, get_referral_stats,
     calc_level, get_user_level,
     add_ban, get_active_ban, remove_ban, list_bans,
     bank_get, bank_put, bank_take, bank_ensure,
-    get_nick, set_nick,
+    get_nick, get_profile_snapshot, set_nick,
     get_title, set_title, clear_title,
     get_last_rob, set_last_rob,
     give_vip, remove_vip,
@@ -461,7 +461,7 @@ def install_emoji_request_middleware(bot):
                 chat_id = int(chat_id)
             except (TypeError, ValueError):
                 chat_id = 0
-            vip = bool(chat_id > 0 and is_vip_active(chat_id))
+            vip = bool(chat_id > 0 and await asyncio.to_thread(is_vip_active, chat_id))
 
             parse_mode = getattr(method, "parse_mode", None)
             parse_mode_name = getattr(parse_mode, "value", parse_mode)
@@ -548,6 +548,36 @@ class AdminMessageTraceMiddleware(BaseMiddleware):
 
 dp.message.outer_middleware(AdminMessageTraceMiddleware())
 
+
+class SlowHandlerTimingMiddleware(BaseMiddleware):
+    """Logs slow message and callback handlers without changing their behavior."""
+    async def __call__(self, handler, event, data):
+        started = time.perf_counter()
+        try:
+            return await handler(event, data)
+        finally:
+            elapsed = time.perf_counter() - started
+            if elapsed >= 0.75:
+                if isinstance(event, Message):
+                    action = (event.text or event.caption or "<message>").splitlines()[0][:100]
+                    event_type = "message"
+                elif isinstance(event, CallbackQuery):
+                    action = event.data or "<callback>"
+                    event_type = "callback"
+                else:
+                    action = type(event).__name__
+                    event_type = "update"
+                user_id = getattr(getattr(event, "from_user", None), "id", None)
+                print(
+                    f"[HANDLER_TIMING] type={event_type} action={action!r} "
+                    f"duration={elapsed:.3f}s user={user_id}"
+                )
+
+
+_slow_handler_timing = SlowHandlerTimingMiddleware()
+dp.message.outer_middleware(_slow_handler_timing)
+dp.callback_query.outer_middleware(_slow_handler_timing)
+
 from group_features import install_group_features, has_profanity_mark
 install_group_features(dp, bot)
 
@@ -596,9 +626,9 @@ class ShadowMiddleware(BaseMiddleware):
         if until:
             if time.monotonic() < until:
                 try:
-                    ensure_user(event.from_user)
+                    await asyncio.to_thread(ensure_user, event.from_user)
                     add_msg_auto(user_id, 1)
-                    increment_stat(user_id, "total_messages", 1)
+                    await asyncio.to_thread(increment_stat, user_id, "total_messages", 1)
                 except Exception as e:
                     print(f"[SHADOW] Ошибка: {e}")
                 return
@@ -1011,7 +1041,7 @@ async def cmd_addbank(message: Message):
 
     ensure_user_by_id(target_id)
     new_balance = bank_admin_add(target_id, amount)
-    log_transaction(message.from_user.id, target_id, amount, "admin_bank_add")
+    await asyncio.to_thread(log_transaction, message.from_user.id, target_id, amount, "admin_bank_add")
 
     await message.answer(
         f"🏦 <b>Начислено в банк</b>\n"
@@ -1044,7 +1074,7 @@ async def cmd_rembank(message: Message):
 
     ensure_user_by_id(target_id)
     new_balance = bank_admin_remove(target_id, amount)
-    log_transaction(message.from_user.id, target_id, -amount, "admin_bank_rem")
+    await asyncio.to_thread(log_transaction, message.from_user.id, target_id, -amount, "admin_bank_rem")
 
     await message.answer(
         f"🏦 <b>Списано из банка</b>\n"
@@ -1322,7 +1352,7 @@ def _build_pet_actions(pet_id: int) -> tuple:
 async def cmd_pet(message: Message):
     log_cmd("🐾 /pet", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     # Проверка питомцев на смерть (при активности)
     await _pet_check_deaths(user.id)
@@ -1359,7 +1389,7 @@ async def cmd_pet(message: Message):
 async def cmd_petname(message: Message):
     log_cmd("📛 /petname", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     await _pet_check_deaths(user.id)
 
@@ -1402,7 +1432,7 @@ async def cmd_petname(message: Message):
         )
         return
 
-    if pet_is_name_taken(new_name):
+    if await asyncio.to_thread(pet_is_name_taken, new_name):
         await message.answer(
             f"❌ Имя <b>{new_name}</b> уже занято",
             parse_mode="HTML"
@@ -1421,7 +1451,7 @@ async def cmd_petname(message: Message):
     if pending_pet_id:
         pet = pet_get_by_id(pending_pet_id)
         if pet and pet[1] == user.id:
-            if pet_rename(pending_pet_id, new_name):
+            if await asyncio.to_thread(pet_rename, pending_pet_id, new_name):
                 _pending_pet_names.pop(user.id, None)
 
                 pet_emoji, pet_type_name, _ = PET_TYPES.get(pet[2], ("❓", "?", "common"))
@@ -1473,7 +1503,7 @@ async def cmd_petname(message: Message):
 async def _pet_do_rename(message: Message, user, pet_id: int, new_name: str):
     """Общая логика переименования (вызывается и из команды, и из callback)."""
     # Проверка баланса
-    balance = get_balance(user.id)
+    balance = await asyncio.to_thread(get_balance, user.id)
     if balance < PET_RENAME_PRICE:
         await message.answer(
             f"😢 <b>Недостаточно msg!</b>\n\n"
@@ -1492,8 +1522,8 @@ async def _pet_do_rename(message: Message, user, pet_id: int, new_name: str):
         return
 
     # Списываем
-    add_balance(user.id, -PET_RENAME_PRICE)
-    log_transaction(user.id, user.id, -PET_RENAME_PRICE, "pet_rename")
+    await asyncio.to_thread(add_balance, user.id, -PET_RENAME_PRICE)
+    await asyncio.to_thread(log_transaction, user.id, user.id, -PET_RENAME_PRICE, "pet_rename")
 
     await message.answer(
         f"✅ <b>Имя питомца изменено!</b>\n"
@@ -1536,7 +1566,7 @@ async def cb_pet_switch(callback: CallbackQuery):
 @dp.callback_query(F.data == "pet_back_main")
 async def cb_pet_back_main(callback: CallbackQuery):
     user_id = callback.from_user.id
-    ensure_user(callback.from_user)
+    await asyncio.to_thread(ensure_user, callback.from_user)
 
     text, kb = _build_pet_menu(user_id)
 
@@ -1655,7 +1685,7 @@ async def _cb_pet_rename_locked(callback: CallbackQuery):
         return
 
     # Проверка баланса
-    balance = get_balance(user_id)
+    balance = await asyncio.to_thread(get_balance, user_id)
     if balance < PET_RENAME_PRICE:
         await callback.answer(
             f"😢 Нужно {PET_RENAME_PRICE} msg, у тебя {balance}",
@@ -1664,7 +1694,7 @@ async def _cb_pet_rename_locked(callback: CallbackQuery):
         return
 
     # Проверка уникальности (могли занять, пока юзер думал)
-    if pet_is_name_taken(new_name):
+    if await asyncio.to_thread(pet_is_name_taken, new_name):
         await callback.answer(
             f"❌ Имя «{new_name}» уже занято",
             show_alert=True
@@ -1680,11 +1710,11 @@ async def _cb_pet_rename_locked(callback: CallbackQuery):
         return
 
     if not pet_rename(pet_id, new_name):
-        add_balance(user_id, PET_RENAME_PRICE)
+        await asyncio.to_thread(add_balance, user_id, PET_RENAME_PRICE)
         await callback.answer("❌ Ошибка переименования", show_alert=True)
         return
 
-    log_transaction(user_id, user_id, -PET_RENAME_PRICE, "pet_rename")
+    await asyncio.to_thread(log_transaction, user_id, user_id, -PET_RENAME_PRICE, "pet_rename")
 
     try:
         await callback.message.edit_text(
@@ -1729,7 +1759,7 @@ async def _pet_apply_mood_decay(pet_row):
     last_action_at = fed_at
 
     for action in ("pet", "wash", "play"):
-        last = pet_action_get_cooldown(pid, action)
+        last = await asyncio.to_thread(pet_action_get_cooldown, pid, action)
         if last and last > last_action_at:
             last_action_at = last
 
@@ -1761,7 +1791,7 @@ async def _cb_pet_feed_locked(callback: CallbackQuery):
         return
 
     user = callback.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     pet = pet_get_by_id(pet_id)
     if not pet:
@@ -1775,7 +1805,7 @@ async def _cb_pet_feed_locked(callback: CallbackQuery):
         return
 
     # ─── Проверка: сыт ли? ───
-    status = pet_get_status(pid)
+    status = await asyncio.to_thread(pet_get_status, pid)
     if status and not status["is_hungry"]:
         # Сыт — показываем сколько ждать
         hours_left = status["hours_left_until_hungry"]
@@ -1787,7 +1817,7 @@ async def _cb_pet_feed_locked(callback: CallbackQuery):
         return
 
     # ─── Проверка баланса ───
-    balance = get_balance(user.id)
+    balance = await asyncio.to_thread(get_balance, user.id)
     if balance < PET_FEED_PRICE:
         await callback.answer(
             f"😢 Недостаточно msg!\nНужно: {PET_FEED_PRICE}, у тебя: {balance}",
@@ -1803,9 +1833,9 @@ async def _cb_pet_feed_locked(callback: CallbackQuery):
             show_alert=True,
         )
         return
-    log_transaction(user.id, user.id, -PET_FEED_PRICE, "pet_feed")
-    pet_feed(pid)
-    pet_xp_add(pid)
+    await asyncio.to_thread(log_transaction, user.id, user.id, -PET_FEED_PRICE, "pet_feed")
+    await asyncio.to_thread(pet_feed, pid)
+    await asyncio.to_thread(pet_xp_add, pid)
 
     # Обновляем меню
     text, kb = _build_pet_menu(user.id)
@@ -1854,12 +1884,12 @@ async def _pet_do_action_locked(user_id: int, pet_id: int, action: str, edit_tar
         return False, "❌ Это не твой питомец"
 
     # ─── Проверка смерти ───
-    status = pet_get_status(pid)
+    status = await asyncio.to_thread(pet_get_status, pid)
     if not status:
         return False, "💀 Питомец умер..."
 
     # ─── Проверка кулдауна ───
-    last = pet_action_get_cooldown(pid, action)
+    last = await asyncio.to_thread(pet_action_get_cooldown, pid, action)
     if last:
         try:
             last_dt = datetime.fromisoformat(last)
@@ -1887,8 +1917,8 @@ async def _pet_do_action_locked(user_id: int, pet_id: int, action: str, edit_tar
     pet_update_mood(pid, new_mood)
 
     # ─── Ставим кулдаун ───
-    pet_action_set_cooldown(pid, action)
-    pet_xp_add(pid)
+    await asyncio.to_thread(pet_action_set_cooldown, pid, action)
+    await asyncio.to_thread(pet_xp_add, pid)
 
     # ─── Фраза ───
     phrases = PET_ACTION_PHRASES.get(action, ["Ты сделал что-то с {name}"])
@@ -1937,7 +1967,7 @@ async def cb_pet_do_action(callback: CallbackQuery):
         return
 
     user = callback.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     ok, msg = await _pet_do_action(user.id, pet_id, action, callback.message)
 
@@ -1972,7 +2002,7 @@ async def _pet_quick_action(callback: CallbackQuery, action: str):
         return
 
     user = callback.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     ok, msg = await _pet_do_action(user.id, pet_id, action, callback.message)
 
@@ -2055,12 +2085,12 @@ async def _pet_case_animation(edit_target, case_data: dict, user_id: int):
 
     if already_have:
         # Возврат
-        add_balance(user_id, price)
-        log_transaction(user_id, user_id, price, "pet_case_refund")
+        await asyncio.to_thread(add_balance, user_id, price)
+        await asyncio.to_thread(log_transaction, user_id, user_id, price, "pet_case_refund")
 
         phrase = random.choice(PET_CASE_DUPLICATE)
 
-        new_balance = get_balance(user_id)
+        new_balance = await asyncio.to_thread(get_balance, user_id)
 
         result_text = (
             f"🐾 <b>Кейс открыт!</b>\n\n"
@@ -2085,16 +2115,16 @@ async def _pet_case_animation(edit_target, case_data: dict, user_id: int):
         return
 
     # ─── Проверка слота ───
-    is_vip = is_vip_active(user_id)
+    is_vip = await asyncio.to_thread(is_vip_active, user_id)
     pet_slots = PET_LIMIT_VIP if is_vip else PET_LIMIT_NORMAL
-    current_count = pet_count(user_id)
+    current_count = await asyncio.to_thread(pet_count, user_id)
 
     if current_count >= pet_slots:
         # Нет места — возврат
-        add_balance(user_id, price)
-        log_transaction(user_id, user_id, price, "pet_case_no_slot")
+        await asyncio.to_thread(add_balance, user_id, price)
+        await asyncio.to_thread(log_transaction, user_id, user_id, price, "pet_case_no_slot")
 
-        new_balance = get_balance(user_id)
+        new_balance = await asyncio.to_thread(get_balance, user_id)
 
         result_text = (
             f"🐾 <b>Кейс открыт!</b>\n\n"
@@ -2127,8 +2157,8 @@ async def _pet_case_animation(edit_target, case_data: dict, user_id: int):
 
     if pet_id == 0:
         # Ошибка — возврат
-        add_balance(user_id, price)
-        log_transaction(user_id, user_id, price, "pet_case_error")
+        await asyncio.to_thread(add_balance, user_id, price)
+        await asyncio.to_thread(log_transaction, user_id, user_id, price, "pet_case_error")
 
         try:
             await edit_target.edit_text(
@@ -2178,7 +2208,7 @@ async def _pet_case_animation(edit_target, case_data: dict, user_id: int):
 async def cmd_promo(message: Message):
     log_cmd("🎟️ /promo", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split()[1:]
     if not args:
@@ -2200,16 +2230,16 @@ async def cmd_promo(message: Message):
         return
 
     if reward_type == "msg":
-        add_balance(user.id, reward_value)
-        log_transaction(user.id, user.id, reward_value, "promo")
+        await asyncio.to_thread(add_balance, user.id, reward_value)
+        await asyncio.to_thread(log_transaction, user.id, user.id, reward_value, "promo")
         reward_text = f"💰 <b>+{reward_value:,}</b> msg"
     elif reward_type == "vip":
-        give_vip_days(user.id, reward_value)
+        await asyncio.to_thread(give_vip_days, user.id, reward_value)
         reward_text = f"👑 <b>VIP на {reward_value} дней</b>"
     else:
         reward_text = "?"
 
-    new_balance = get_balance(user.id)
+    new_balance = await asyncio.to_thread(get_balance, user.id)
 
     await message.answer(
         f"🎟️ <b>Промокод активирован!</b>\n\n"
@@ -2361,7 +2391,7 @@ REP_COOLDOWN = timedelta(hours=2)
 async def cmd_rep(message: Message):
     log_cmd("⭐ /rep", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split()[1:]
     arg = args[0] if args else None
@@ -2416,7 +2446,7 @@ async def cmd_rep(message: Message):
         ]
     ])
 
-    current_rep = get_reputation(target_id)
+    current_rep = await asyncio.to_thread(get_reputation, target_id)
 
     await message.answer(
         f"⭐ <b>Репутация</b>\n\n"
@@ -2841,7 +2871,7 @@ async def _open_case_animation(message, case_key, kind, msg_amount, vip_days, vi
 async def _handle_case_open(message: Message, case_key: str):
     log_cmd(f"🎁 /{case_key}", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     if case_key == "lcase":
         ready, cooldown_text = _get_case_cooldown_info(user.id, case_key)
@@ -2868,7 +2898,7 @@ async def _handle_case_open(message: Message, case_key: str):
         case_data = CASES[case_key]
         price = case_data["price"]
 
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
         cooldown_seconds = (
             case_data["cooldown_vip"] if vip else case_data["cooldown_normal"]
         )
@@ -2895,14 +2925,14 @@ async def _handle_case_open(message: Message, case_key: str):
                     parse_mode="HTML",
                 )
             return
-        log_transaction(user.id, user.id, -price, "case")
+        await asyncio.to_thread(log_transaction, user.id, user.id, -price, "case")
 
     kind, msg_amount, vip_days = _roll_case_item(case_data)
 
     if kind == "vip":
-        give_vip_days(user.id, vip_days)
+        await asyncio.to_thread(give_vip_days, user.id, vip_days)
     else:
-        add_balance(user.id, msg_amount)
+        await asyncio.to_thread(add_balance, user.id, msg_amount)
 
     await _open_case_animation(
         message, case_key, kind, msg_amount, vip_days, user.id
@@ -3222,7 +3252,7 @@ async def cmd_photo(message: Message):
 async def cmd_cases(message: Message):
     log_cmd("🎁 /cases", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     text, kb = _build_cases_page(user.id, 0)
 
@@ -3306,7 +3336,7 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
         return
 
     user = callback.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     case_data = CASES[case_key]
     price = case_data["price"]
@@ -3314,7 +3344,7 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
     is_pet_case = case_data.get("is_pet_case", False)
     is_vip_only = case_data.get("vip_only", False)
     is_wedding_case = case_data.get("is_wedding_case", False)
-    is_vip = is_vip_active(owner_id)
+    is_vip = await asyncio.to_thread(is_vip_active, owner_id)
 
     # ─── Проверка VIP ───
     if is_vip_only and not is_vip:
@@ -3375,7 +3405,7 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
         return
 
     # ─── Атомарная покупка и фиксация кулдауна ───
-    vip = is_vip_active(owner_id)
+    vip = await asyncio.to_thread(is_vip_active, owner_id)
     cooldown_seconds = None if is_pet_case else (
         case_data["cooldown_vip"] if vip else case_data["cooldown_normal"]
     )
@@ -3394,7 +3424,7 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
                 show_alert=True,
             )
         return
-    log_transaction(owner_id, owner_id, -price, "case")
+    await asyncio.to_thread(log_transaction, owner_id, owner_id, -price, "case")
 
     await callback.answer()
 
@@ -3406,9 +3436,9 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
         kind, msg_amount, vip_days = _roll_case_item(case_data)
 
         if kind == "vip":
-            give_vip_days(owner_id, vip_days)
+            await asyncio.to_thread(give_vip_days, owner_id, vip_days)
         elif kind == "msg":
-            add_balance(owner_id, msg_amount)
+            await asyncio.to_thread(add_balance, owner_id, msg_amount)
 
         delay = case_data["frame_delay"]
 
@@ -3588,8 +3618,8 @@ async def _wedding_case_animation(edit_target, user_id: int, couple_info: dict):
     # Выдаём награду
     if prize["kind"] == "msg":
         amount = prize["amount"]
-        add_balance(u1, amount)  # зачисляется в общий счёт пары (т.к. married)
-        log_transaction(BOT_TREASURY_ID, u1, amount, "wedding_case_msg")
+        await asyncio.to_thread(add_balance, u1, amount)  # зачисляется в общий счёт пары (т.к. married)
+        await asyncio.to_thread(log_transaction, BOT_TREASURY_ID, u1, amount, "wedding_case_msg")
 
         result_text = (
             f"🎉 <b>Свадебный кейс открыт!</b>\n\n"
@@ -3600,8 +3630,8 @@ async def _wedding_case_animation(edit_target, user_id: int, couple_info: dict):
         )
     else:
         days = prize["vip_days"]
-        give_vip_days(u1, days)
-        give_vip_days(u2, days)
+        await asyncio.to_thread(give_vip_days, u1, days)
+        await asyncio.to_thread(give_vip_days, u2, days)
 
         result_text = (
             f"🎉 <b>Свадебный кейс открыт!</b>\n\n"
@@ -4018,7 +4048,7 @@ async def _daily_reminder(user_id: int, chat_id: int):
     if now - last < DAILY_REMINDER_COOLDOWN:
         return
 
-    last_daily = get_last_daily(user_id)
+    last_daily = await asyncio.to_thread(get_last_daily, user_id)
     if last_daily:
         try:
             last_dt = datetime.fromisoformat(last_daily)
@@ -4027,7 +4057,7 @@ async def _daily_reminder(user_id: int, chat_id: int):
         except ValueError:
             pass
 
-    streak = get_daily_streak(user_id)
+    streak = await asyncio.to_thread(get_daily_streak, user_id)
     if streak <= 0:
         return
 
@@ -4083,7 +4113,7 @@ async def _show_couple_gift_menu(message: Message, viewer_id: int, g_u1: int, g_
     name1 = _couple_name(g_u1)
     name2 = _couple_name(g_u2)
 
-    balance = get_balance(viewer_id)
+    balance = await asyncio.to_thread(get_balance, viewer_id)
 
     await message.answer(
         f"💐 <b>Поздравить пару</b>\n\n"
@@ -4143,7 +4173,7 @@ async def cb_couple_gift(callback: CallbackQuery):
         return
 
     # Проверка баланса
-    balance = get_balance(viewer_id)
+    balance = await asyncio.to_thread(get_balance, viewer_id)
     if balance < amount:
         await callback.answer(
             f"😢 Недостаточно msg!\nНужно: {amount:,}, у тебя: {balance:,}",
@@ -4300,8 +4330,8 @@ async def cmd_idea(message: Message):
         return
 
     user = message.from_user
-    ensure_user(user)
-    user_data = get_user(user.id)
+    await asyncio.to_thread(ensure_user, user)
+    user_data = await asyncio.to_thread(get_user, user.id)
     custom_id = user_data[6] if user_data and user_data[6] is not None else 0
     username = user.username or ""
     if username:
@@ -4527,7 +4557,7 @@ async def idea_owner_decision_callback(callback: CallbackQuery):
 async def cmd_start(message: Message):
     log_cmd("🚀 /start", message)
     user = message.from_user
-    if is_account_deleted(user.id):
+    if await asyncio.to_thread(is_account_deleted, user.id):
         until = get_account_deletion_until(user.id)
         remaining = max(0, int((until - datetime.now()).total_seconds())) if until and until != datetime.max else 0
         days, rem = divmod(remaining, 86400)
@@ -4538,8 +4568,8 @@ async def cmd_start(message: Message):
             parse_mode="HTML",
         )
         return
-    ensure_user(user)
-    balance = get_balance(user.id)
+    await asyncio.to_thread(ensure_user, user)
+    balance = await asyncio.to_thread(get_balance, user.id)
 
     # ─── ПРОВЕРКА НА ГРУППУ/КАНАЛ ───
     if message.chat.type in ("group", "supergroup"):
@@ -4610,18 +4640,18 @@ async def cmd_start(message: Message):
             referrer_id = None
 
     if referrer_id and referrer_id != user.id:
-        existing_referrer = get_referrer(user.id)
+        existing_referrer = await asyncio.to_thread(get_referrer, user.id)
         is_new = (balance == 0 and existing_referrer is None)
 
         if is_new and not get_active_ban(referrer_id):
-            ref_data = get_user(referrer_id)
+            ref_data = await asyncio.to_thread(get_user, referrer_id)
             if ref_data:
                 ok = set_referrer(user.id, referrer_id)
                 if ok:
                     is_new_referral = True
-                    add_balance(user.id, REFERRAL_REWARD)
-                    give_vip_days(user.id, REFERRAL_VIP_DAYS)
-                    log_transaction(referrer_id, user.id, REFERRAL_REWARD, "referral_bonus")
+                    await asyncio.to_thread(add_balance, user.id, REFERRAL_REWARD)
+                    await asyncio.to_thread(give_vip_days, user.id, REFERRAL_VIP_DAYS)
+                    await asyncio.to_thread(log_transaction, referrer_id, user.id, REFERRAL_REWARD, "referral_bonus")
 
                     try:
                         ref_name = user.full_name
@@ -4669,8 +4699,8 @@ async def cmd_start(message: Message):
             f"🚀 Открой Mini App, чтобы крутить колесо и играть!"
         )
     elif balance > 0:
-        rank = get_user_rank(user.id)
-        lvl = get_user_level(user.id)
+        rank = await asyncio.to_thread(get_user_rank, user.id)
+        lvl = await asyncio.to_thread(get_user_level, user.id)
 
         text = (
             f"{GREET} С возвращением, <b>{user.full_name}</b>!\n\n"
@@ -4718,7 +4748,7 @@ async def cmd_start(message: Message):
 async def cmd_ref(message: Message):
     log_cmd("🔗 /ref", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     LINK  = _p(PREM_LINK, "🔗")
     USERS = _p(PREM_USERS, "👥")
@@ -4726,11 +4756,11 @@ async def cmd_ref(message: Message):
     CHECK = _p(PREM_CHECK, "✅")
     MONEY = _p(PREM_MONEY, "💰")
 
-    user_data = get_user(user.id)
+    user_data = await asyncio.to_thread(get_user, user.id)
     internal_id = user_data[6] if user_data else None
     ref_link = f"https://t.me/{BOT_USERNAME}?start=ref{internal_id}" if internal_id else ""
     stats = get_referral_stats(user.id)
-    rewards_today = count_rewards_24h(user.id)
+    rewards_today = await asyncio.to_thread(count_rewards_24h, user.id)
     left_today = max(0, REFERRAL_MAX_PER_DAY - rewards_today)
 
     text = (
@@ -5454,7 +5484,7 @@ def get_package_by_stars(stars: int):
 async def cmd_buymsg(message: Message):
     log_cmd("⭐ /buymsg", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     rows = []
     row = []
@@ -5504,7 +5534,7 @@ async def cb_buy_pkg(callback: CallbackQuery):
     msg_amount, bonus = package
 
     user_id = callback.from_user.id
-    ensure_user(callback.from_user)
+    await asyncio.to_thread(ensure_user, callback.from_user)
 
     # Отправляем счёт
     try:
@@ -5558,7 +5588,7 @@ async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
             expected_amount = discounted_price(25, minimum=1) if is_sale_invoice else 25
             if value != 25 or pre_checkout_query.total_amount != expected_amount:
                 raise ValueError('wrong legendary case amount')
-            cooldown_seconds = 0 if is_vip_active(owner_id) else 60 * 60
+            cooldown_seconds = 0 if await asyncio.to_thread(is_vip_active, owner_id) else 60 * 60
             if not claim_case_cooldown_if_available(owner_id, 'lcase', cooldown_seconds):
                 raise ValueError('legendary case cooldown is active')
         elif action == 'buyvip':
@@ -5626,7 +5656,7 @@ async def successful_payment_handler(message: Message):
         await message.answer('❌ <b>Не удалось проверить платёж.</b> Обратитесь в поддержку: /paysupport', parse_mode='HTML')
         return
 
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
     result = None
     for attempt in range(3):
         result = process_star_payment(user.id, payment.total_amount, charge_id, payment.provider_payment_charge_id or '', reward_type, reward_value)
@@ -5828,127 +5858,95 @@ def _pr(use_premium: bool, key: str) -> str:
 
 
 def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
-    """Собирает текст страницы профиля с пагинацией."""
+    """Собирает страницу профиля с минимальным числом обращений к PostgreSQL."""
     ensure_user_by_id(target_id)
-    data = get_user(target_id)
-
+    page = max(0, min(2, page))
+    data = get_profile_snapshot(target_id)
     if not data:
         return None, None
 
-    # Теперь data возвращает 8 элементов
-    uid, uname, fname, _balance_local, vip_until, last_daily, custom_id, registered_at = data
-    
-    balance = get_balance(uid)
-
-    # ─── ЧИСТКА + ЭКРАНИРОВАНИЕ ───
+    uid = data["user_id"]
+    uname = data["username"]
+    fname = data["full_name"]
+    vip_until = data["vip_until"]
+    last_daily = data["last_daily"]
+    custom_id = data["custom_id"]
+    registered_at = data["registered_at"]
     safe_fname = _clean_name(fname, fallback=f"ID:{uid}")
-    safe_uname = _clean_name(uname) if uname else ""
+    target_vip = False
+    if vip_until:
+        try:
+            target_vip = datetime.fromisoformat(vip_until) > datetime.now()
+        except (TypeError, ValueError):
+            pass
+    use_premium = target_vip and is_vip_active(viewer_id)
 
-    use_premium = is_vip_active(target_id) and is_vip_active(viewer_id)
-
-    PROFILE_PAGES = 3
-    if page < 0:
-        page = 0
-    if page >= PROFILE_PAGES:
-        page = PROFILE_PAGES - 1
-
-    # ─── Навигация ───
-    nav_row = []
-    for p in range(PROFILE_PAGES):
-        if p == page:
-            nav_row.append(InlineKeyboardButton(
-                text=f"• {p + 1} •",
-                callback_data="prof_noop"
-            ))
-        else:
-            nav_row.append(InlineKeyboardButton(
-                text=f"{p + 1}",
-                callback_data=f"prof_page_{viewer_id}_{target_id}_{p}"
-            ))
-
+    nav_row = [
+        InlineKeyboardButton(
+            text=f"• {p + 1} •" if p == page else f"{p + 1}",
+            callback_data="prof_noop" if p == page else f"prof_page_{viewer_id}_{target_id}_{p}"
+        )
+        for p in range(3)
+    ]
     kb_rows = []
-
     if viewer_id == uid and page == 0:
         daily_available = True
         if last_daily:
             try:
-                last_dt = datetime.fromisoformat(last_daily)
-                if datetime.now() - last_dt < DAILY_COOLDOWN:
-                    daily_available = False
-            except ValueError:
+                daily_available = datetime.now() - datetime.fromisoformat(last_daily) >= DAILY_COOLDOWN
+            except (TypeError, ValueError):
                 pass
         if daily_available:
-            kb_rows.append([InlineKeyboardButton(
-                text="🎁 Бонус", callback_data="prof_daily"
-            )])
-
+            kb_rows.append([InlineKeyboardButton(text="🎁 Бонус", callback_data="prof_daily")])
     kb_rows.append(nav_row)
     kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
 
-    # ═══════════════════════════════════════════
-    #  СТРАНИЦА 0 — ОСНОВНОЕ
-    # ═══════════════════════════════════════════
     if page == 0:
-        nick, _ = get_nick(uid)
-
-        safe_nick = _clean_name(nick) if nick else ""
-        display_name = safe_nick or safe_fname
-
-        lvl = get_user_level(uid)
-        rep = get_reputation(uid)
-
+        balance = data["msg_count"] or 0
+        if data["marriage_id"] is not None:
+            balance = data["marriage_balance"] or 0
         bank_info = bank_get(uid)
-
-        spouse_id = get_spouse(uid)
+        lvl = calc_level(balance)
+        nick = data["nick"]
+        display_name = _clean_name(nick) if nick else safe_fname
+        rep = data["reputation"] or 0
+        profanity_line = "\n⚠️ <b>Этот пользователь матерится</b>" if data["has_profanity_mark"] else ""
         marriage_line = ""
-        if spouse_id:
-            spouse_name = _couple_name(spouse_id)
-            married_at = get_marriage_date(uid)
+        if data["marriage_id"] is not None:
+            spouse_id = data["user2_id"] if data["user1_id"] == uid else data["user1_id"]
+            spouse_name = data["spouse_nick"] or (
+                f"@{data['spouse_username']}" if data["spouse_username"] else
+                data["spouse_full_name"] or f"ID:{spouse_id}"
+            )
+            spouse_name = html.escape(str(spouse_name))
+            married_at = data["married_at"]
             days = 0
             if married_at:
                 try:
-                    m_dt = datetime.fromisoformat(married_at)
-                    days = (datetime.now() - m_dt).days
-                except ValueError:
+                    days = (datetime.now() - datetime.fromisoformat(married_at)).days
+                except (TypeError, ValueError):
                     pass
             marriage_line = f"\n💍 В браке с <b>{spouse_name}</b> ({days} дн.)"
 
-        # Форматируем дату регистрации
         reg_date_str = "—"
         if registered_at:
             try:
-                reg_dt = datetime.fromisoformat(registered_at)
-                reg_date_str = reg_dt.strftime("%d.%m.%Y")
-            except ValueError:
+                reg_date_str = datetime.fromisoformat(registered_at).strftime("%d.%m.%Y")
+            except (TypeError, ValueError):
                 pass
 
-        E_USER  = _pr(use_premium, "user")
-        E_MONEY = _pr(use_premium, "money")
-        E_BANK  = _pr(use_premium, "bank")
-        E_STAR  = _pr(use_premium, "star")
-        E_LEVEL = _pr(use_premium, "level")
-
-        profanity_line = ""
-        if has_profanity_mark(uid):
-            profanity_line = "\n⚠️ <b>Этот пользователь матерится</b>"
-
-        # ВЫВОДИМ CUSTOM_ID ВМЕСТО UID
+        E_USER, E_MONEY, E_BANK = _pr(use_premium, "user"), _pr(use_premium, "money"), _pr(use_premium, "bank")
+        E_STAR, E_LEVEL = _pr(use_premium, "star"), _pr(use_premium, "level")
         text = (
             f"{E_USER} <b>{safe_fname}</b> | ID: <code>{custom_id}</code>\n"
             f"{E_MONEY} Баланс: <b>{balance:,}</b> msg\n"
             f"{E_BANK} Банк: <b>{bank_info['balance']:,}</b> msg\n"
             f"👻 Имя: <b>{display_name}</b>{profanity_line}\n"
-            f"{E_STAR} Репутация: <b>{rep}</b>"
-            f"{marriage_line}\n"
-            f"📅 Регистрация: <b>{reg_date_str}</b>\n"
-            f"\n"
+            f"{E_STAR} Репутация: <b>{rep}</b>{marriage_line}\n"
+            f"📅 Регистрация: <b>{reg_date_str}</b>\n\n"
             f"{E_LEVEL} Уровень: <b>{lvl['level']}</b> — {lvl['title']}\n"
             f"✨ msg: <b>{lvl['current_progress']:,}/{lvl['next_required']:,}</b>"
         )
-
-    # ═══════════════════════════════════════════
-    #  СТРАНИЦА 1 — СТАТУС
-    # ═══════════════════════════════════════════
     elif page == 1:
         vip_line = "нет"
         if vip_until:
@@ -5956,89 +5954,90 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
                 until = datetime.fromisoformat(vip_until)
                 if until > datetime.now():
                     vip_line = f"до {until.strftime('%d.%m.%Y %H:%M')}"
-            except ValueError:
+            except (TypeError, ValueError):
                 pass
-
-        streak = get_daily_streak(uid)
+        streak = data["daily_streak"] or 0
         daily_line = "✅ доступен"
         if last_daily:
             try:
-                last_dt = datetime.fromisoformat(last_daily)
-                elapsed = datetime.now() - last_dt
+                elapsed = datetime.now() - datetime.fromisoformat(last_daily)
                 if elapsed < DAILY_COOLDOWN:
                     remaining = DAILY_COOLDOWN - elapsed
-                    h = remaining.seconds // 3600
-                    m = (remaining.seconds % 3600) // 60
-                    daily_line = f"⏱️ {h}ч {m}м"
-            except ValueError:
+                    daily_line = f"⏱️ {remaining.seconds // 3600}ч {(remaining.seconds % 3600) // 60}м"
+            except (TypeError, ValueError):
                 pass
-
-        warn_count = get_warn_count(uid)
-
-        E_VIP  = _pr(use_premium, "vip")
-        E_GIFT = _pr(use_premium, "gift")
-        E_FIRE = _pr(use_premium, "fire")
-        E_WARN = _pr(use_premium, "warn")
-
-        if warn_count >= WARN_LIMIT:
-            warn_line = f"\n{E_WARN} Варны: <b>{warn_count}/{WARN_LIMIT}</b> (лимит!)"
-        elif warn_count > 0:
-            warn_line = f"\n{E_WARN} Варны: <b>{warn_count}/{WARN_LIMIT}</b>"
-        else:
-            warn_line = ""
-
+        warn_count = data["warn_count"] or 0
+        E_VIP, E_GIFT = _pr(use_premium, "vip"), _pr(use_premium, "gift")
+        E_FIRE, E_WARN = _pr(use_premium, "fire"), _pr(use_premium, "warn")
+        warn_line = f"\n{E_WARN} Варны: <b>{warn_count}/{WARN_LIMIT}</b>" + (" (лимит!)" if warn_count >= WARN_LIMIT else "") if warn_count > 0 else ""
         text = (
-            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n"
-            f"{E_VIP} <b>СТАТУС</b>\n"
+            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n{E_VIP} <b>СТАТУС</b>\n"
             f"▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱\n\n"
             f"{E_VIP} VIP: <b>{vip_line}</b>\n"
             f"{E_GIFT} /daily: <b>{daily_line}</b>\n"
-            f"{E_FIRE} Streak: <b>{streak}/7</b>"
-            f"{warn_line}"
+            f"{E_FIRE} Streak: <b>{streak}/7</b>{warn_line}"
         )
-
-    # ═══════════════════════════════════════════
-    #  СТРАНИЦА 2 — ПРОГРЕСС
-    # ═══════════════════════════════════════════
     else:
         rank = get_user_rank(uid)
-
-        ach_count = get_achievement_count(uid)
-        ach_list = get_user_achievements(uid)
+        unlocked = set(data["achievement_ids"] or [])
+        ach_count = data["achievement_count"] or 0
         ach_emojis = []
-        for ach_id in ach_list[:10]:
+        for ach_id in list(unlocked)[:10]:
             info = get_achievement_info(ach_id)
             if info:
                 ach_emojis.append(info[0])
         ach_emojis_line = " ".join(ach_emojis) if ach_emojis else "нет"
+        balance = data["marriage_balance"] if data["marriage_id"] is not None else data["msg_count"]
+        stats = {
+            "total_messages": data["total_messages"] or 0,
+            "total_casino_games": data["total_casino_games"] or 0,
+            "total_casino_losses": data["total_casino_losses"] or 0,
+            "total_robs": data["total_robs"] or 0,
+            "total_gifts_sent": data["total_gifts_sent"] or 0,
+            "total_duel_wins": data["total_duel_wins"] or 0,
+        }
+        next_ach = None
+        for ach_id, emoji, name, field, threshold in ACHIEVEMENTS:
+            if ach_id in unlocked:
+                continue
+            if field == "msg_count":
+                current = balance or 0
+            elif field == "daily_streak":
+                current = data["daily_streak"] or 0
+            elif field == "top_rank":
+                current = 1 if rank == 1 and (balance or 0) > 0 else 0
+            elif field == "marriage_days":
+                try:
+                    current = max(0, (datetime.now() - datetime.fromisoformat(data["married_at"])).days) if data["married_at"] else 0
+                except (TypeError, ValueError):
+                    current = 0
+            elif field == "bank_balance":
+                current = bank_get(uid)["balance"]
+            else:
+                current = stats.get(field, 0)
+            percent = min(100, int((current / threshold) * 100)) if threshold > 0 else 0
+            next_ach = (ach_id, emoji, name, current, threshold, percent)
+            break
 
-        E_TROPHY = _pr(use_premium, "trophy")
-        E_MEDAL  = _pr(use_premium, "medal")
-
-        next_ach = get_next_achievement(uid)
+        E_TROPHY, E_MEDAL = _pr(use_premium, "trophy"), _pr(use_premium, "medal")
         if next_ach:
-            (n_id, n_emoji, n_name, n_current, n_threshold, n_percent) = next_ach
+            _, n_emoji, n_name, n_current, n_threshold, n_percent = next_ach
             filled_ach = int(n_percent / 10)
             ach_bar = "▰" * filled_ach + "▱" * (10 - filled_ach)
-            safe_ach_name = html.escape(n_name)
             next_block = (
                 f"\n\n🎯 <b>Следующее:</b>\n"
-                f"└─ {n_emoji} «{safe_ach_name}»: {n_current:,}/{n_threshold:,}\n"
+                f"└─ {n_emoji} «{html.escape(n_name)}»: {n_current:,}/{n_threshold:,}\n"
                 f"└─ {ach_bar} {n_percent}%"
             )
         else:
             next_block = f"\n\n{E_TROPHY} <b>Все достижения открыты!</b>"
-
         text = (
-            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n"
-            f"{E_TROPHY} <b>ПРОГРЕСС</b>\n"
+            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n{E_TROPHY} <b>ПРОГРЕСС</b>\n"
             f"▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱\n\n"
             f"{E_TROPHY} Место в топе: <b>#{rank}</b>\n"
             f"{E_MEDAL} Достижения: <b>{ach_count}/{len(ACHIEVEMENTS)}</b>\n"
-            f"└─ {ach_emojis_line}"
-            f"{next_block}"
+            f"└─ {ach_emojis_line}{next_block}"
         )
-
     return text, kb
 
 
@@ -6062,7 +6061,6 @@ async def cmd_profile(message: Message):
             await message.answer("❌ Профиль бота недоступен.")
             return
         target = reply_user
-        ensure_user_by_id(target.id)
 
     # 2. Если передан аргумент (текст после команды)
     else:
@@ -6083,7 +6081,6 @@ async def cmd_profile(message: Message):
                 target.username = None
                 target.full_name = found_name
                 target.is_bot = False
-                ensure_user_by_id(found_id)
             
             # Если это числовой ID (custom_id)
             elif arg.isdigit():
@@ -6103,7 +6100,6 @@ async def cmd_profile(message: Message):
                 target.full_name = row[1] or f"ID:{arg}"
                 target.username = row[2]
                 target.is_bot = False
-                ensure_user_by_id(target.id)
             
             else:
                 await message.answer("❌ Укажи @username или ID пользователя")
@@ -6114,14 +6110,28 @@ async def cmd_profile(message: Message):
         await message.answer("🤖 Профиль казны скрыт")
         return
 
-    ensure_user_by_id(target.id)
-    text, kb = _build_profile_page(target.id, message.from_user.id, 0)
+    # Синхронные запросы профиля выполняем вне event loop.
+    profile_started = time.perf_counter()
+    text, kb = await asyncio.to_thread(
+        _build_profile_page, target.id, message.from_user.id, 0
+    )
+    profile_db_seconds = time.perf_counter() - profile_started
+    if profile_db_seconds >= 1.0:
+        print(f"[PROFILE_TIMING] build={profile_db_seconds:.3f}s user={target.id}")
     if text is None:
         await message.answer("❌ Профиль не найден")
         return
 
-    target_vip = is_vip_active(target.id)
+    avatar_started = time.perf_counter()
+    target_vip = await asyncio.to_thread(is_vip_active, target.id)
     photo_id = await _get_avatar_photo(target.id, message.from_user.id, target_vip)
+    avatar_seconds = time.perf_counter() - avatar_started
+    total_seconds = time.perf_counter() - profile_started
+    if avatar_seconds >= 1.0 or total_seconds >= 2.0:
+        print(
+            f"[PROFILE_TIMING] avatar={avatar_seconds:.3f}s "
+            f"total_before_send={total_seconds:.3f}s user={target.id}"
+        )
 
     if photo_id:
         try:
@@ -6170,8 +6180,12 @@ async def cb_prof_page(callback: CallbackQuery):
     # Telegram ждёт callback.answer ограниченное время.
     await callback.answer()
 
-    # Формирование профиля включает синхронные запросы к БД.
+    # Формирование профиля выполняется в отдельном потоке; замеряем каждую страницу.
+    profile_started = time.perf_counter()
     text, kb = await asyncio.to_thread(_build_profile_page, target_id, viewer_id, page)
+    profile_seconds = time.perf_counter() - profile_started
+    if profile_seconds >= 1.0:
+        print(f"[PROFILE_TIMING] page={page + 1} build={profile_seconds:.3f}s user={target_id}")
     if text is None:
         if callback.message:
             await callback.message.answer("⚠️ Профиль не найден")
@@ -6734,7 +6748,7 @@ def _build_top_page(category: str, viewer_id: int) -> tuple:
 async def cmd_top(message: Message):
     log_cmd("🏆 /top", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split()[1:]
     mode = args[0].lower() if args else "wallet"
@@ -6967,7 +6981,7 @@ def _build_couple_top(viewer_id: int) -> tuple:
 async def cmd_couple(message: Message):
     log_cmd("💍 /couple", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     text, kb = _build_couple_main(user.id)
 
@@ -7493,7 +7507,7 @@ def _build_history_category(user_id: int, category: str, page: int = 0) -> tuple
 async def cmd_history(message: Message):
     log_cmd("📜 /history", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     text, kb = _build_history_menu(user.id)
 
@@ -7588,7 +7602,7 @@ async def cb_hist_noop(callback: CallbackQuery):
 async def cmd_gift(message: Message):
     log_cmd("🎁 /gift", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split()[1:]
     target_id = None
@@ -7619,7 +7633,7 @@ async def cmd_gift(message: Message):
         target_is_bot = target.is_bot
 
         if not target_is_bot:
-            ensure_user(target)
+            await asyncio.to_thread(ensure_user, target)
 
     else:
         if len(args) != 2:
@@ -7739,7 +7753,7 @@ async def cmd_gift(message: Message):
             ok, info = transfer_msg(user.id, target_id, amount)
             if not ok:
                 if "Недостаточно" in info:
-                    balance = get_balance(user.id)
+                    balance = await asyncio.to_thread(get_balance, user.id)
                     await message.answer(
                         f"😢 <b>Недостаточно msg!</b>\n\n"
                         f"└─ Нужно: {amount:,}\n"
@@ -7751,7 +7765,7 @@ async def cmd_gift(message: Message):
                     await message.answer(f"❌ {info}")
                 return
 
-            new_balance = get_balance(user.id)
+            new_balance = await asyncio.to_thread(get_balance, user.id)
             try:
                 conn = pg()
                 cur = conn.cursor()
@@ -7799,7 +7813,7 @@ async def cmd_gift(message: Message):
     ok, info = transfer_msg(user.id, target_id, amount)
     if not ok:
         if "Недостаточно" in info:
-            balance = get_balance(user.id)
+            balance = await asyncio.to_thread(get_balance, user.id)
             await message.answer(
                 f"😢 <b>Недостаточно msg!</b>\n\n"
                 f"└─ Нужно: {amount:,}\n"
@@ -7823,7 +7837,7 @@ async def cmd_gift(message: Message):
         except Exception:
             pass
 
-    new_balance = get_balance(user.id)
+    new_balance = await asyncio.to_thread(get_balance, user.id)
 
     await msg.edit_text(
         f"✅ <b>Подарок отправлен!</b>\n\n"
@@ -7899,13 +7913,13 @@ async def cmd_buyvip(message: Message):
 async def cmd_vipinfo(message: Message):
     log_cmd("👑 /vipinfo", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
-    vip = is_vip_active(user.id)
+    vip = await asyncio.to_thread(is_vip_active, user.id)
 
     if vip:
         vip_until = None
-        data = get_user(user.id)
+        data = await asyncio.to_thread(get_user, user.id)
         if data and data[4]:
             try:
                 until = datetime.fromisoformat(data[4])
@@ -8008,10 +8022,12 @@ async def _casino_play(user, bet: int, edit_target):
     Универсальная логика казино.
     edit_target — Message (для команды) или CallbackQuery.message (для callback).
     """
-    vip = is_vip_active(user.id)
-    lucky = is_lucky_active(user.id)
+    vip, lucky = await asyncio.gather(
+        asyncio.to_thread(is_vip_active, user.id),
+        asyncio.to_thread(is_lucky_active, user.id),
+    )
 
-    spent, balance_after_spend = try_spend_balance(user.id, bet)
+    spent, balance_after_spend = await asyncio.to_thread(try_spend_balance, user.id, bet)
     if not spent:
         try:
             await edit_target.edit_text(
@@ -8027,14 +8043,15 @@ async def _casino_play(user, bet: int, edit_target):
     win_amount = int(bet * mult) if mult > 0 else 0
 
     if win_amount > 0:
-        new_balance = add_balance(user.id, win_amount)
+        new_balance = await asyncio.to_thread(add_balance, user.id, win_amount)
     else:
-        new_balance = get_balance(user.id)
+        new_balance = await asyncio.to_thread(get_balance, user.id)
 
-    log_transaction(user.id, user.id, win_amount - bet, kind)
-    increment_stat(user.id, "total_casino_games", 1)
-    if win_amount == 0:
-        increment_stat(user.id, "total_casino_losses", bet)
+    await asyncio.gather(
+        asyncio.to_thread(log_transaction, user.id, user.id, win_amount - bet, kind),
+        asyncio.to_thread(increment_stat, user.id, "total_casino_games", 1),
+        *([asyncio.to_thread(increment_stat, user.id, "total_casino_losses", bet)] if win_amount == 0 else []),
+    )
 
     result_line = f"  {a} | {b} | {c}\n  {line_symbol}"
 
@@ -8076,7 +8093,7 @@ async def _casino_play(user, bet: int, edit_target):
 async def cmd_casino(message: Message):
     log_cmd("🎰 /casino", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split()[1:]
     if len(args) != 1:
@@ -8111,7 +8128,7 @@ async def cmd_casino(message: Message):
     # Защита от race condition на юзера
     lock = get_user_lock(user.id)
     async with lock:
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
         cooldown = CASINO_VIP_COOLDOWN if vip else CASINO_COOLDOWN
         now = time.monotonic()
         diff = now - _last_casino.get(user.id, 0)
@@ -8129,7 +8146,7 @@ async def cmd_casino(message: Message):
             )
             return
 
-        balance = get_balance(user.id)
+        balance = await asyncio.to_thread(get_balance, user.id)
         if balance < bet:
             await message.answer(
                 f"😢 <b>Недостаточно msg!</b>\n\n"
@@ -8168,7 +8185,7 @@ async def cb_casino_replay(callback: CallbackQuery):
         return
 
     user = callback.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     if bet <= 0:
         await callback.answer("❌ Некорректная ставка", show_alert=True)
@@ -8176,7 +8193,7 @@ async def cb_casino_replay(callback: CallbackQuery):
 
     lock = get_user_lock(user.id)
     async with lock:
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
         cooldown = CASINO_VIP_COOLDOWN if vip else CASINO_COOLDOWN
         now = time.monotonic()
         diff = now - _last_casino.get(user.id, 0)
@@ -8189,7 +8206,7 @@ async def cb_casino_replay(callback: CallbackQuery):
             await callback.answer(f"⏳ Подожди ещё {time_text}", show_alert=True)
             return
 
-        balance = get_balance(user.id)
+        balance = await asyncio.to_thread(get_balance, user.id)
         if balance < bet:
             await callback.answer(
                 f"😢 Недостаточно msg! Нужно: {bet}, у тебя: {balance}",
@@ -8228,7 +8245,7 @@ async def cb_casino_replay(callback: CallbackQuery):
 async def cmd_ball(message: Message):
     log_cmd("🎱 /ball", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     # ─── Аргументы ───
     args = message.text.split(maxsplit=1)
@@ -8252,7 +8269,7 @@ async def cmd_ball(message: Message):
         return
 
     # ─── Кулдаун ───
-    vip = is_vip_active(user.id)
+    vip = await asyncio.to_thread(is_vip_active, user.id)
     cooldown = BALL_COOLDOWN_VIP if vip else BALL_COOLDOWN_NORMAL
 
     last_asked = get_ball_cooldown(user.id)
@@ -8322,16 +8339,18 @@ async def cmd_ball(message: Message):
 async def cmd_daily(message: Message):
     log_cmd("🎁 /daily", message)
     user = message.from_user
-    if is_account_deleted(user.id):
+    if await asyncio.to_thread(is_account_deleted, user.id):
         await message.answer("⛔ Этот аккаунт удалён без возможности восстановления.")
         return
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     lock = get_user_lock(user.id)
     async with lock:
-        last = get_last_daily(user.id)
+        last, current_streak = await asyncio.gather(
+            asyncio.to_thread(get_last_daily, user.id),
+            asyncio.to_thread(get_daily_streak, user.id),
+        )
         now = datetime.now()
-        current_streak = get_daily_streak(user.id)
 
         if last:
             try:
@@ -8355,7 +8374,7 @@ async def cmd_daily(message: Message):
                 pass
 
         new_streak = current_streak + 1
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
         is_bonus_day = new_streak >= 7
         if is_bonus_day:
             chosen = {"type": "msg", "value": 5000 if vip else 2500, "label": "Бонус за 7 дней подряд", "emoji": "🔥"}
@@ -8444,13 +8463,13 @@ async def cmd_daily(message: Message):
     # ─── Атомарное начисление бонуса ───
     # Повторно проверяем кулдаун после анимации: колесо и /daily
     # используют одну DB-защиту, поэтому параллельный запрос не выдаст награду дважды.
-    if not claim_daily_wheel(user.id, chosen["type"], chosen["value"], new_streak, cooldown_hours=24):
+    if not await asyncio.to_thread(claim_daily_wheel, user.id, chosen["type"], chosen["value"], new_streak, cooldown_hours=24):
         await message.answer(
             "⏳ <b>Ежедневная награда уже получена.</b> Попробуй снова через 24 часа.",
             parse_mode="HTML"
         )
         return
-    new_balance = get_balance(user.id)
+    new_balance = await asyncio.to_thread(get_balance, user.id)
 
     # ─── Streak для отображения ───
     if is_bonus_day:
@@ -8544,7 +8563,7 @@ async def cmd_daily(message: Message):
 # Быстрые переходы с экрана ежедневной награды.
 @dp.callback_query(F.data == "daily_casino")
 async def cb_daily_casino(callback: CallbackQuery):
-    ensure_user(callback.from_user)
+    await asyncio.to_thread(ensure_user, callback.from_user)
     await callback.message.answer(
         "🎰 <b>Казино</b>\n\n"
         "Чтобы сыграть, отправь команду со ставкой:\n"
@@ -8558,7 +8577,7 @@ async def cb_daily_casino(callback: CallbackQuery):
 @dp.callback_query(F.data == "daily_case")
 async def cb_daily_case(callback: CallbackQuery):
     user_id = callback.from_user.id
-    ensure_user(callback.from_user)
+    await asyncio.to_thread(ensure_user, callback.from_user)
     text, kb = _build_cases_page(user_id, 0)
     await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
     await callback.answer()
@@ -8567,13 +8586,13 @@ async def cb_daily_case(callback: CallbackQuery):
 @dp.callback_query(F.data == "daily_profile")
 async def cb_daily_profile(callback: CallbackQuery):
     user_id = callback.from_user.id
-    ensure_user(callback.from_user)
+    await asyncio.to_thread(ensure_user, callback.from_user)
     text, kb = _build_profile_page(user_id, user_id, 0)
     if text is None:
         await callback.answer("❌ Профиль не найден", show_alert=True)
         return
 
-    vip = is_vip_active(user_id)
+    vip = await asyncio.to_thread(is_vip_active, user_id)
     photo_id = await _get_avatar_photo(user_id, user_id, vip)
     if photo_id:
         try:
@@ -8801,7 +8820,7 @@ def _build_nick_screen(user_id: int) -> tuple:
 async def cmd_nick(message: Message):
     log_cmd("🎭 /nick", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split(maxsplit=1)
 
@@ -8831,7 +8850,7 @@ async def cmd_nick(message: Message):
     # ─── С аргументом — установить ник ───
     new_nick = args[1].strip()
 
-    vip = is_vip_active(user.id)
+    vip = await asyncio.to_thread(is_vip_active, user.id)
 
     # ─── Валидация ───
     ok, err = _nick_validate(new_nick, vip)
@@ -8928,7 +8947,7 @@ async def cmd_nick(message: Message):
 @dp.callback_query(F.data == "nick_change")
 async def cb_nick_change(callback: CallbackQuery):
     user_id = callback.from_user.id
-    vip = is_vip_active(user_id)
+    vip = await asyncio.to_thread(is_vip_active, user_id)
     max_len = _nick_max_len(vip)
 
     await callback.answer(
@@ -8948,7 +8967,7 @@ async def cb_nick_remove(callback: CallbackQuery):
         await callback.answer("ℹ️ У тебя нет ника", show_alert=True)
         return
 
-    vip = is_vip_active(user_id)
+    vip = await asyncio.to_thread(is_vip_active, user_id)
     cooldown = _nick_cooldown(vip)
 
     _, changed_at = get_nick(user_id)
@@ -9205,7 +9224,7 @@ def _build_title_screen(user_id: int) -> tuple:
 async def cmd_title(message: Message):
     log_cmd("🏷️ /title", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     args = message.text.split(maxsplit=1)
 
@@ -9243,7 +9262,7 @@ async def cmd_title(message: Message):
 
     # ─── С аргументом — установить титул ───
     new_title = args[1].strip()
-    vip = is_vip_active(user.id)
+    vip = await asyncio.to_thread(is_vip_active, user.id)
 
     # ─── Валидация формата ───
     ok, err = _title_validate(new_title, vip)
@@ -9382,7 +9401,7 @@ async def cb_title_remove_cancel(callback: CallbackQuery):
 async def cmd_rob(message: Message):
     log_cmd("🥷 /rob", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     target_id = None
     target_name = None
@@ -9441,7 +9460,7 @@ async def cmd_rob(message: Message):
         return
 
     # ─── Кулдаун ───
-    robber_vip = is_vip_active(user.id)
+    robber_vip = await asyncio.to_thread(is_vip_active, user.id)
     cooldown = ROB_COOLDOWN_VIP if robber_vip else ROB_COOLDOWN
 
     last_rob = get_last_rob(user.id)
@@ -9475,12 +9494,12 @@ async def cmd_rob(message: Message):
 
     # ─── Проверки цели ───
     ensure_user_by_id(target_id)
-    target_data = get_user(target_id)
+    target_data = await asyncio.to_thread(get_user, target_id)
     if not target_data:
         await message.answer("❌ Цель не найдена")
         return
 
-    target_balance = get_balance(target_id)
+    target_balance = await asyncio.to_thread(get_balance, target_id)
     if target_balance <= 0:
         await message.answer(f"❌ У {target_name} нет msg для грабежа")
         return
@@ -9488,8 +9507,8 @@ async def cmd_rob(message: Message):
     # ─── Логика ограбления ───
     lock = get_user_lock(user.id)
     async with lock:
-        robber_balance = get_balance(user.id)
-        target_vip = is_vip_active(target_id)
+        robber_balance = await asyncio.to_thread(get_balance, user.id)
+        target_vip = await asyncio.to_thread(is_vip_active, target_id)
 
         # Шансы успеха
         if target_vip:
@@ -9517,8 +9536,8 @@ async def cmd_rob(message: Message):
             if not spent:
                 await message.answer("🛡️ Цель успела потратить msg — ограбление сорвалось.")
                 return
-            new_balance = add_balance(user.id, steal_amount)
-            log_transaction(user.id, target_id, steal_amount, "rob_success")
+            new_balance = await asyncio.to_thread(add_balance, user.id, steal_amount)
+            await asyncio.to_thread(log_transaction, user.id, target_id, steal_amount, "rob_success")
 
             phrase = random.choice(ROB_SUCCESS_PHRASES)
             body = phrase.format(target=target_name, amount=f"{steal_amount:,}")
@@ -9562,9 +9581,9 @@ async def cmd_rob(message: Message):
                     spent, new_balance = try_spend_balance(user.id, penalty)
                 if not spent:
                     penalty = 0
-                    new_balance = get_balance(user.id)
+                    new_balance = await asyncio.to_thread(get_balance, user.id)
             if penalty > 0:
-                log_transaction(user.id, user.id, -penalty, "rob_fail")
+                await asyncio.to_thread(log_transaction, user.id, user.id, -penalty, "rob_fail")
 
             phrase = random.choice(ROB_FAIL_PHRASES)
             body = phrase.format(target=target_name, penalty=f"{penalty:,}")
@@ -9744,7 +9763,7 @@ def build_bank_text_and_kb(user_id):
 async def cmd_bank(message: Message):
     log_cmd("🏦 /bank", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     text, kb = build_bank_text_and_kb(user.id)
 
@@ -9819,8 +9838,8 @@ async def cb_bank_add(callback: CallbackQuery):
         await callback.answer("❌ Это не твой банк", show_alert=True)
         return
 
-    wallet = get_balance(owner_id)
-    info = bank_get(owner_id)
+    wallet = await asyncio.to_thread(get_balance, owner_id)
+    info = await asyncio.to_thread(bank_get, owner_id)
     bank_balance = info["balance"]
 
     text = (
@@ -9867,7 +9886,7 @@ async def cb_bank_add_do(callback: CallbackQuery):
         await callback.answer("❌ Это не твой банк", show_alert=True)
         return
 
-    wallet = get_balance(owner_id)
+    wallet = await asyncio.to_thread(get_balance, owner_id)
     if wallet < amount:
         await callback.answer(f"❌ У тебя только {wallet:,} msg в кошельке", show_alert=True)
         return
@@ -10081,9 +10100,9 @@ def _bank_take_kb(user_id: int):
 async def cmd_bankput(message: Message):
     log_cmd("📥 /bankput", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
-    vip = is_vip_active(user.id)
+    vip = await asyncio.to_thread(is_vip_active, user.id)
 
     def e(emoji_id, fallback):
         return _p(emoji_id, fallback) if vip else fallback
@@ -10189,9 +10208,9 @@ async def cb_bank_put_suggest(callback: CallbackQuery):
 async def cmd_banktake(message: Message):
     log_cmd("📤 /banktake", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
-    vip = is_vip_active(user.id)
+    vip = await asyncio.to_thread(is_vip_active, user.id)
 
     def e(emoji_id, fallback):
         return _p(emoji_id, fallback) if vip else fallback
@@ -10263,7 +10282,7 @@ async def cb_bank_put(callback: CallbackQuery):
         return
 
     user_id = callback.from_user.id
-    ensure_user(callback.from_user)
+    await asyncio.to_thread(ensure_user, callback.from_user)
 
     ok, info, new_bank, new_wallet = bank_put(user_id, amount)
     if not ok:
@@ -10300,7 +10319,7 @@ async def cb_bank_take_all(callback: CallbackQuery):
         await callback.answer("❌ Это не твой банк", show_alert=True)
         return
 
-    info = bank_get(user_id)
+    info = await asyncio.to_thread(bank_get, user_id)
     amount = info["balance"]
     if amount <= 0:
         await callback.answer("❌ В банке пусто", show_alert=True)
@@ -10338,7 +10357,7 @@ async def cb_bank_take(callback: CallbackQuery):
         return
 
     user_id = callback.from_user.id
-    ensure_user(callback.from_user)
+    await asyncio.to_thread(ensure_user, callback.from_user)
 
     ok, info, new_bank, new_wallet = bank_take(user_id, amount)
     if not ok:
@@ -10456,7 +10475,7 @@ async def _log_link_block(user, target_id, text):
 async def cmd_anon(message: Message):
     log_cmd("💌 /anon", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     # ─── Мут анонимок ───
     mute = get_active_anon_mute(user.id)
@@ -10553,7 +10572,7 @@ async def cmd_anon(message: Message):
         return
 
     # ─── Баланс ───
-    balance = get_balance(user.id)
+    balance = await asyncio.to_thread(get_balance, user.id)
     if balance < PRICE_ANON:
         await message.answer(
             f"😢 <b>Недостаточно msg!</b>\n\n"
@@ -10591,14 +10610,14 @@ async def cmd_anon(message: Message):
             reply_markup=kb
         )
     except Exception as e:
-        add_balance(user.id, PRICE_ANON)
+        await asyncio.to_thread(add_balance, user.id, PRICE_ANON)
         await message.answer(f"❌ Не удалось отправить: {e}")
         return
 
-    log_transaction(user.id, target_id, -PRICE_ANON, "anon")
+    await asyncio.to_thread(log_transaction, user.id, target_id, -PRICE_ANON, "anon")
     log_anon(user.id, target_id, text)
 
-    new_balance = get_balance(user.id)
+    new_balance = await asyncio.to_thread(get_balance, user.id)
 
     await message.answer(
         f"✅ <b>Анонимка отправлена</b>\n"
@@ -10687,10 +10706,10 @@ async def cb_anon_report(callback: CallbackQuery):
 async def cmd_marry(message: Message):
     log_cmd("💍 /marry", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     if is_married(user.id):
-        spouse_id = get_spouse(user.id)
+        spouse_id = await asyncio.to_thread(get_spouse, user.id)
         spouse_data = get_user(spouse_id) if spouse_id else None
         spouse_name = "?"
         if spouse_data:
@@ -10704,7 +10723,7 @@ async def cmd_marry(message: Message):
         )
         return
 
-    lvl = get_user_level(user.id)
+    lvl = await asyncio.to_thread(get_user_level, user.id)
     if lvl["level"] < MARRY_MIN_LEVEL:
         await message.answer(
             f"🔒 <b>Брак доступен с {MARRY_MIN_LEVEL} уровня</b>\n\n"
@@ -10714,7 +10733,7 @@ async def cmd_marry(message: Message):
         )
         return
 
-    balance = get_balance(user.id)
+    balance = await asyncio.to_thread(get_balance, user.id)
     if balance < MARRY_PRICE:
         missing = MARRY_PRICE - balance
         await message.answer(
@@ -10787,7 +10806,7 @@ async def cmd_marry(message: Message):
 async def cmd_divorce(message: Message):
     log_cmd("💔 /divorce", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
     marriage = get_marriage(user.id)
     if not marriage:
@@ -10894,7 +10913,7 @@ async def cb_marry(callback: CallbackQuery):
         ok, err = marry_users(from_id, to_id)
         if not ok:
             # ❗ Возврат msg при ошибке
-            add_balance(from_id, MARRY_PRICE)
+            await asyncio.to_thread(add_balance, from_id, MARRY_PRICE)
             _marry_invites.pop(invite_id, None)
             await callback.message.edit_text(f"❌ {err}")
             await callback.answer()
@@ -10931,7 +10950,7 @@ async def cb_marry(callback: CallbackQuery):
         except Exception:
             pass
 
-        log_transaction(from_id, to_id, -MARRY_PRICE, "marry")
+        await asyncio.to_thread(log_transaction, from_id, to_id, -MARRY_PRICE, "marry")
 
         # ─── Объявление в канал ───
         try:
@@ -11031,15 +11050,17 @@ def _duel_kb(duel_id: int, turn: int,
 
 
 async def _render_duel(chat_id: int, duel_id: int, edit: bool = True):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
     (did, ch_id, op_id, bet, status, hp1, hp2, am1, am2, turn, msg_id, cid,
      move1, move2, used_heal1, used_heal2, created_at) = duel
 
-    ch_data = get_user(ch_id)
-    op_data = get_user(op_id)
+    ch_data, op_data = await asyncio.gather(
+        asyncio.to_thread(get_user, ch_id),
+        asyncio.to_thread(get_user, op_id),
+    )
     ch_name = (ch_data[1] and f"@{ch_data[1]}") or ch_data[2] or f"ID:{ch_id}" if ch_data else "?"
     op_name = (op_data[1] and f"@{op_data[1]}") or op_data[2] or f"ID:{op_id}" if op_data else "?"
 
@@ -11089,7 +11110,7 @@ async def _render_duel(chat_id: int, duel_id: int, edit: bool = True):
             )
         else:
             msg = await bot.send_message(chat_id, text, parse_mode="HTML", reply_markup=kb)
-            duel_update(duel_id, message_id=msg.message_id, chat_id=chat_id)
+            await asyncio.to_thread(duel_update, duel_id, message_id=msg.message_id, chat_id=chat_id)
     except Exception as e:
         print(f"[DUEL] Ошибка рендера: {e}")
 
@@ -11097,9 +11118,9 @@ async def _render_duel(chat_id: int, duel_id: int, edit: bool = True):
 async def cmd_duel(message: Message):
     log_cmd("⚔️ /duel", message)
     user = message.from_user
-    ensure_user(user)
+    await asyncio.to_thread(ensure_user, user)
 
-    active = get_user_duel(user.id)
+    active = await asyncio.to_thread(get_user_duel, user.id)
     if active:
         await message.answer("⚔️ Ты уже в дуэли! Заверши её.", parse_mode="HTML")
         return
@@ -11155,7 +11176,7 @@ async def cmd_duel(message: Message):
         await message.answer(f"❌ Минимальная ставка: <b>{DUEL_MIN_BET}</b> msg", parse_mode="HTML")
         return
 
-    if get_user_duel(target_id):
+    if await asyncio.to_thread(get_user_duel, target_id):
         await message.answer(f"⚔️ {target_name} уже в дуэли")
         return
 
@@ -11163,7 +11184,7 @@ async def cmd_duel(message: Message):
         await message.answer(f"❌ {target_name} забанен")
         return
 
-    balance = get_balance(user.id)
+    balance = await asyncio.to_thread(get_balance, user.id)
     if balance < bet:
         await message.answer(
             f"😢 <b>Недостаточно msg!</b>\n\n"
@@ -11174,7 +11195,7 @@ async def cmd_duel(message: Message):
         )
         return
 
-    target_balance = get_balance(target_id)
+    target_balance = await asyncio.to_thread(get_balance, target_id)
     if target_balance < bet:
         await message.answer(
             f"❌ У {target_name} недостаточно msg\n"
@@ -11275,13 +11296,13 @@ async def cb_duel_invite(callback: CallbackQuery):
     second_lock = get_user_lock(second_id)
     async with first_lock:
         async with second_lock:
-            if get_user_duel(challenger_id) or get_user_duel(opponent_id):
+            if await asyncio.to_thread(get_user_duel, challenger_id) or get_user_duel(opponent_id):
                 _duel_invites.pop(invite_id, None)
                 await callback.answer("⚠️ Один из игроков уже участвует в дуэли", show_alert=True)
                 return
 
-            challenger_balance = get_balance(challenger_id)
-            opponent_balance = get_balance(opponent_id)
+            challenger_balance = await asyncio.to_thread(get_balance, challenger_id)
+            opponent_balance = await asyncio.to_thread(get_balance, opponent_id)
             if challenger_balance < bet or opponent_balance < bet:
                 _duel_invites.pop(invite_id, None)
                 await callback.answer("❌ У одного из игроков больше недостаточно msg для ставки", show_alert=True)
@@ -11299,7 +11320,7 @@ async def cb_duel_invite(callback: CallbackQuery):
             debited_challenger = False
             debited_opponent = False
             try:
-                duel_id = duel_create(challenger_id, opponent_id, bet)
+                duel_id = await asyncio.to_thread(duel_create, challenger_id, opponent_id, bet)
                 spent_challenger, _ = try_spend_balance(challenger_id, bet)
                 if not spent_challenger:
                     raise RuntimeError("У вызывающего игрока изменился баланс")
@@ -11323,11 +11344,11 @@ async def cb_duel_invite(callback: CallbackQuery):
             except Exception as e:
                 print(f"[DUEL] Не удалось начать дуэль: {e}")
                 if debited_opponent:
-                    add_balance(opponent_id, bet)
+                    await asyncio.to_thread(add_balance, opponent_id, bet)
                 if debited_challenger:
-                    add_balance(challenger_id, bet)
+                    await asyncio.to_thread(add_balance, challenger_id, bet)
                 if duel_id is not None:
-                    duel_delete(duel_id)
+                    await asyncio.to_thread(duel_delete, duel_id)
                 await callback.answer("❌ Не удалось начать дуэль. Ставки возвращены.", show_alert=True)
                 return
 
@@ -11375,7 +11396,7 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
         await callback.answer("⚠️ Неизвестное действие", show_alert=True)
         return
 
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         await callback.answer("⚠️ Дуэль не найдена", show_alert=True)
         return
@@ -11433,13 +11454,13 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
 
     # Записываем ход
     if is_challenger:
-        duel_update(duel_id, move1=move, am1=am1 - cost)
+        await asyncio.to_thread(duel_update, duel_id, move1=move, am1=am1 - cost)
         if move == "heal":
-            duel_update(duel_id, used_heal1=1)
+            await asyncio.to_thread(duel_update, duel_id, used_heal1=1)
     else:
-        duel_update(duel_id, move2=move, am2=am2 - cost)
+        await asyncio.to_thread(duel_update, duel_id, move2=move, am2=am2 - cost)
         if move == "heal":
-            duel_update(duel_id, used_heal2=1)
+            await asyncio.to_thread(duel_update, duel_id, used_heal2=1)
 
     move_names = {
         "attack": "🗡️ Атака",
@@ -11450,7 +11471,7 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
     await callback.answer(f"✅ Ты выбрал: {move_names[move]}")
 
     # Перечитываем дуэль
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     (did, ch_id, op_id, bet, status, hp1, hp2, am1, am2, turn, msg_id, chat_id,
      move1, move2, used_heal1, used_heal2, created_at) = duel
 
@@ -11462,12 +11483,12 @@ async def _cb_duel_move_locked(callback: CallbackQuery):
         # ✅ Передаём ход ДРУГОМУ и показываем ЕГО клавиатуру
         # Но НЕ резолвим — ждём второго
         new_turn = 1 if turn == 0 else 0
-        duel_update(duel_id, turn=new_turn)
+        await asyncio.to_thread(duel_update, duel_id, turn=new_turn)
         await _render_duel(chat_id, duel_id, edit=True)
 
 
 async def _resolve_duel_round(duel_id: int):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
@@ -11483,8 +11504,10 @@ async def _resolve_duel_round(duel_id: int):
     move1_text = move_names.get(move1, "?")
     move2_text = move_names.get(move2, "?")
 
-    ch_data = get_user(ch_id)
-    op_data = get_user(op_id)
+    ch_data, op_data = await asyncio.gather(
+        asyncio.to_thread(get_user, ch_id),
+        asyncio.to_thread(get_user, op_id),
+    )
     ch_name = (ch_data[1] and f"@{ch_data[1]}") or ch_data[2] or f"ID:{ch_id}" if ch_data else "?"
     op_name = (op_data[1] and f"@{op_data[1]}") or op_data[2] or f"ID:{op_id}" if op_data else "?"
 
@@ -11553,7 +11576,7 @@ async def _resolve_duel_round(duel_id: int):
     new_hp1 = max(0, min(3, hp1 - damage_to_1 + heal_1))
     new_hp2 = max(0, min(3, hp2 - damage_to_2 + heal_2))
 
-    duel_update(duel_id, hp1=new_hp1, hp2=new_hp2, move1=None, move2=None)
+    await asyncio.to_thread(duel_update, duel_id, hp1=new_hp1, hp2=new_hp2, move1=None, move2=None)
 
     someone_died = new_hp1 <= 0 or new_hp2 <= 0
 
@@ -11576,7 +11599,7 @@ async def _resolve_duel_round(duel_id: int):
     await asyncio.sleep(2)
 
     if not someone_died:
-        duel_update(duel_id, turn=0)
+        await asyncio.to_thread(duel_update, duel_id, turn=0)
         await _render_duel(chat_id, duel_id, edit=True)
         return
 
@@ -11589,21 +11612,21 @@ async def _resolve_duel_round(duel_id: int):
 
 
 async def _finish_duel_win(chat_id, duel_id, ch_id, op_id, ch_name, op_name, winner, hp1, hp2):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
     bet = duel[3]
     msg_id = duel[10]
 
-    add_balance(winner, bet * 2)
+    await asyncio.to_thread(add_balance, winner, bet * 2)
 
     loser = op_id if winner == ch_id else ch_id
     winner_name = ch_name if winner == ch_id else op_name
     loser_name = op_name if winner == ch_id else ch_name
     winner_hp = hp1 if winner == ch_id else hp2
 
-    log_transaction(loser, winner, bet, "duel_win")
+    await asyncio.to_thread(log_transaction, loser, winner, bet, "duel_win")
 
     text = (
         f"🏆 <b>ПОБЕДА!</b>\n\n"
@@ -11631,19 +11654,21 @@ async def _finish_duel_win(chat_id, duel_id, ch_id, op_id, ch_name, op_name, win
     except Exception:
         pass
 
-    duel_delete(duel_id)
+    await asyncio.to_thread(duel_delete, duel_id)
 
 
 async def _finish_duel_draw(chat_id, duel_id, ch_id, op_id, ch_name, op_name, hp1, hp2):
-    duel = duel_get(duel_id)
+    duel = await asyncio.to_thread(duel_get, duel_id)
     if not duel:
         return
 
     bet = duel[3]
     msg_id = duel[10]
 
-    add_balance(ch_id, bet)
-    add_balance(op_id, bet)
+    await asyncio.gather(
+        asyncio.to_thread(add_balance, ch_id, bet),
+        asyncio.to_thread(add_balance, op_id, bet),
+    )
 
     text = (
         f"🤝 <b>НИЧЬЯ!</b>\n\n"
@@ -11669,7 +11694,7 @@ async def _finish_duel_draw(chat_id, duel_id, ch_id, op_id, ch_name, op_name, hp
         except Exception:
             pass
 
-    duel_delete(duel_id)
+    await asyncio.to_thread(duel_delete, duel_id)
 
 # =========================================================
 #  ЛОГИ В КАНАЛ
@@ -12325,7 +12350,7 @@ async def cmd_warn(message: Message):
     if new_count >= WARN_LIMIT:
         banned_until = add_ban(target_id, f"Авто-бан: {WARN_LIMIT} предупреждения", WARN_BAN_DAYS, actor_id)
         clear_warns(target_id)
-        log_transaction(actor_id, target_id, 0, "auto_ban")
+        await asyncio.to_thread(log_transaction, actor_id, target_id, 0, "auto_ban")
 
         try:
             until_dt = datetime.fromisoformat(banned_until)
@@ -12459,7 +12484,7 @@ async def cmd_warnlist(message: Message):
     lines = ["⚠️ <b>Юзеры с предупреждениями:</b>\n"]
 
     for user_id, count, warns in all_warned[:15]:
-        data = get_user(user_id)
+        data = await asyncio.to_thread(get_user, user_id)
         name = "?"
         if data:
             uname = data[1]
@@ -12478,7 +12503,7 @@ async def cmd_warnlist(message: Message):
             except ValueError:
                 date_str = "—"
 
-            wb_data = get_user(warned_by)
+            wb_data = await asyncio.to_thread(get_user, warned_by)
             wb_name = "?"
             if wb_data:
                 wb_uname = wb_data[1]
@@ -12537,8 +12562,8 @@ async def cmd_anonlog(message: Message):
             date_str = dt.strftime("%d.%m %H:%M")
         except ValueError:
             date_str = "—"
-        from_data = get_user(from_id)
-        to_data = get_user(t_id)
+        from_data = await asyncio.to_thread(get_user, from_id)
+        to_data = await asyncio.to_thread(get_user, t_id)
         from_name = from_data[2] if from_data else f"ID:{from_id}"
         to_name_str = to_data[2] if to_data else f"ID:{t_id}"
         short_text = text if len(text) <= 40 else text[:40] + "..."
@@ -13008,7 +13033,7 @@ async def cmd_unban(message: Message):
         return
 
     remove_ban(target_id)
-    log_transaction(actor_id, target_id, 0, "admin_unban")
+    await asyncio.to_thread(log_transaction, actor_id, target_id, 0, "admin_unban")
 
     await message.answer(
         f"✅ <b>Разбанен</b>\n└─ Кому: {target_name} ({target_id})",
@@ -13059,7 +13084,7 @@ async def cmd_banlist(message: Message):
 
         active_count += 1
         # Достаем custom_id для отображения
-        u_data = get_user(user_id)
+        u_data = await asyncio.to_thread(get_user, user_id)
         c_id = u_data[6] if (u_data and len(u_data) > 6) else user_id
         
         name = f"@{uname}" if uname else (fname or f"ID: {c_id}")
@@ -13125,7 +13150,7 @@ async def cmd_accdel(message: Message):
             await message.answer(err)
             return
 
-    target_data = get_user(target_id)
+    target_data = await asyncio.to_thread(get_user, target_id)
     if not target_data:
         await message.answer(f"❌ {target_name} не найден в БД")
         return
@@ -13215,7 +13240,7 @@ async def cb_accdel(callback: CallbackQuery):
                 await callback.answer(err, show_alert=True)
                 return
 
-        target_data = get_user(target_id)
+        target_data = await asyncio.to_thread(get_user, target_id)
         target_name = target_data[2] if target_data else f"ID:{target_id}"
 
         try:
@@ -13301,8 +13326,8 @@ async def cmd_addmsg(message: Message):
             return
 
     ensure_user_by_id(target_id)
-    new_balance = add_balance(target_id, amount)
-    log_transaction(message.from_user.id, target_id, amount, "admin_add")
+    new_balance = await asyncio.to_thread(add_balance, target_id, amount)
+    await asyncio.to_thread(log_transaction, message.from_user.id, target_id, amount, "admin_add")
 
     await message.answer(
         f"✅ <b>Начислено</b>\n"
@@ -13352,8 +13377,8 @@ async def cmd_remmsg(message: Message):
             return
 
     ensure_user_by_id(target_id)
-    new_balance = add_balance(target_id, -amount)
-    log_transaction(message.from_user.id, target_id, -amount, "admin_rem")
+    new_balance = await asyncio.to_thread(add_balance, target_id, -amount)
+    await asyncio.to_thread(log_transaction, message.from_user.id, target_id, -amount, "admin_rem")
 
     await message.answer(
         f"✅ <b>Списано</b>\n"
@@ -13404,7 +13429,7 @@ async def cmd_setmsg(message: Message):
 
     ensure_user_by_id(target_id)
     set_balance(target_id, amount)
-    log_transaction(message.from_user.id, target_id, amount, "admin_set")
+    await asyncio.to_thread(log_transaction, message.from_user.id, target_id, amount, "admin_set")
 
     await message.answer(
         f"✅ <b>Баланс установлен</b>\n"
@@ -13467,7 +13492,7 @@ async def cmd_givevip(message: Message):
         return
 
     until_dt = datetime.fromisoformat(result)
-    log_transaction(message.from_user.id, target_id, weeks, "admin_givevip")
+    await asyncio.to_thread(log_transaction, message.from_user.id, target_id, weeks, "admin_givevip")
 
     await message.answer(
         f"👑 <b>VIP выдан</b>\n"
@@ -13515,7 +13540,7 @@ async def cmd_remvip(message: Message):
         return
 
     remove_vip(target_id)
-    log_transaction(message.from_user.id, target_id, 0, "admin_remvip")
+    await asyncio.to_thread(log_transaction, message.from_user.id, target_id, 0, "admin_remvip")
 
     await message.answer(
         f"🚫 <b>VIP снят</b>\n└─ Кому: {target_name} ({target_id})",
@@ -13912,7 +13937,7 @@ async def cmd_users(message: Message):
 
     # Проходимся по базе
     for i, uid in enumerate(user_ids, start=1):
-        data = get_user(uid)
+        data = await asyncio.to_thread(get_user, uid)
         if not data:
             continue
             
@@ -14307,7 +14332,7 @@ async def catch_all_messages(message: Message):
     
     # 2. Создаём/обновляем юзера
     try:
-        ensure_user(user)
+        await asyncio.to_thread(ensure_user, user)
     except Exception as e:
         print(f"[CATCH-ALL] ❌ ensure_user: {e}")
         return
@@ -14336,7 +14361,7 @@ async def catch_all_messages(message: Message):
     # 5. ОБЫЧНОЕ НАЧИСЛЕНИЕ МОНЕТ ЗА СООБЩЕНИЕ
     # =================================
     try:
-        vip = is_vip_active(user.id)
+        vip = await asyncio.to_thread(is_vip_active, user.id)
     except Exception:
         vip = False
 
@@ -14346,8 +14371,8 @@ async def catch_all_messages(message: Message):
 
     if now_mono - last >= cooldown:
         try:
-            add_msg_auto(user.id, 1)
-            increment_stat(user.id, "total_messages", 1)
+            await asyncio.to_thread(add_msg_auto, user.id, 1)
+            await asyncio.to_thread(increment_stat, user.id, "total_messages", 1)
             _last_reward[user.id] = now_mono
         except Exception as e:
             print(f"[CATCH-ALL] ❌ add_msg_auto: {e}")
@@ -14357,17 +14382,17 @@ async def catch_all_messages(message: Message):
     # 6. РЕФЕРАЛЬНАЯ СИСТЕМА
     # ================================
     try:
-        referrer_id = get_referrer(user.id)
+        referrer_id = await asyncio.to_thread(get_referrer, user.id)
         if referrer_id:
-            ref_info = get_referral(user.id)
+            ref_info = await asyncio.to_thread(get_referral, user.id)
             if ref_info:
                 ref_referrer, ref_msg_count, ref_rewarded = ref_info
                 if ref_rewarded == 0:
-                    new_count = increment_referral_msg(user.id)
+                    new_count = await asyncio.to_thread(increment_referral_msg, user.id)
                     if new_count >= REFERRAL_THRESHOLD:
-                        rewards_today = count_rewards_24h(referrer_id)
+                        rewards_today = await asyncio.to_thread(count_rewards_24h, referrer_id)
                         if rewards_today >= REFERRAL_MAX_PER_DAY:
-                            mark_referral_rewarded(user.id, reward=False)
+                            await asyncio.to_thread(mark_referral_rewarded, user.id, reward=False)
                             try:
                                 await bot.send_message(
                                     referrer_id,
@@ -14379,9 +14404,9 @@ async def catch_all_messages(message: Message):
                             except Exception:
                                 pass
                         else:
-                            mark_referral_rewarded(user.id, reward=True)
-                            add_balance(referrer_id, REFERRER_REWARD)
-                            log_transaction(referrer_id, user.id, REFERRER_REWARD, "referral_reward")
+                            await asyncio.to_thread(mark_referral_rewarded, user.id, reward=True)
+                            await asyncio.to_thread(add_balance, referrer_id, REFERRER_REWARD)
+                            await asyncio.to_thread(log_transaction, referrer_id, user.id, REFERRER_REWARD, "referral_reward")
                             try:
                                 await bot.send_message(
                                     referrer_id,
@@ -14472,8 +14497,7 @@ async def main():
     print("Ждём сообщения...\n")
     
     asyncio.create_task(_duel_watchdog())
-    asyncio.create_task(_db_backup_loop())
-    print("[STARTUP] Авто-бэкап запущен")
+    print("[STARTUP] Watchdog дуэлей запущен; авто-отправка бэкапов отключена.")
     await dp.start_polling(bot)
 
 

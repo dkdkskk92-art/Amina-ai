@@ -1,4 +1,5 @@
 """Инлайн-РП и скрытые сообщения Telegram."""
+import asyncio
 import html
 import secrets
 
@@ -167,7 +168,7 @@ def install_inline_rp(dp, bot):
                 for name in rp_names
             )
             if body and not is_rp_action:
-                recipient = _recipient(candidate)
+                recipient = await asyncio.to_thread(_recipient, candidate)
                 if not recipient:
                     await query.answer([_article("secret_not_found", "⚠️ Получатель не найден",
                         "Проверьте @username или Telegram ID", "⚠️ Получатель не найден. Проверьте @username или Telegram ID.")],
@@ -179,7 +180,7 @@ def install_inline_rp(dp, bot):
                         cache_time=0, is_personal=True)
                     return
                 uid, name, username = recipient
-                token = _save("secret", sender, uid, body)
+                token = await asyncio.to_thread(_save, "secret", sender, uid, body)
                 keyboard = InlineKeyboardMarkup(inline_keyboard=[[
                     InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
                 ]])
@@ -198,14 +199,14 @@ def install_inline_rp(dp, bot):
                     cache_time=0, is_personal=True)
                 return
             spec, body = (s.strip() for s in rest.split("|", 1))
-            recipient = _recipient(spec)
+            recipient = await asyncio.to_thread(_recipient, spec)
             if not recipient or not body or len(body) > 180:
                 reason = "Получатель не найден по @username" if not recipient else "Текст должен содержать 1–180 символов"
                 await query.answer([_article("secret_error", "⚠️ " + reason,
                     "Проверьте ник или ID и текст", "⚠️ " + reason)], cache_time=0, is_personal=True)
                 return
             uid, name, username = recipient
-            token = _save("secret", sender, uid, body)
+            token = await asyncio.to_thread(_save, "secret", sender, uid, body)
             keyboard = InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(text="💌 Посмотреть сообщение", callback_data="irpsec:" + token)
             ]])
@@ -250,7 +251,7 @@ def install_inline_rp(dp, bot):
             elif lower and not command.startswith(lower):
                 continue
             if custom:
-                token = _save("rp", sender, None, custom, i)
+                token = await asyncio.to_thread(_save, "rp", sender, None, custom, i)
                 prefix = "irp2:" + token
             else:
                 prefix = f"irp:{sender.id}:{i}"
@@ -268,7 +269,7 @@ def install_inline_rp(dp, bot):
     @dp.callback_query(F.data.startswith("irpsec:"))
     async def secret_view(call: CallbackQuery):
         token = call.data.split(":", 1)[1]
-        row = _load(token)
+        row = await asyncio.to_thread(_load, token)
         if not row or row[0] != "secret":
             await call.answer("Сообщение недоступно.", show_alert=True)
         elif call.from_user.id not in (row[1], row[3]):
@@ -317,7 +318,7 @@ def install_inline_rp(dp, bot):
         if recipient.is_bot or recipient.id == sender.id:
             await message.reply("⚠️ Нельзя отправить РП-действие самому себе или боту.")
             return
-        token = _save("rp", sender, recipient.id, custom, chosen)
+        token = await asyncio.to_thread(_save, "rp", sender, recipient.id, custom, chosen)
         emoji, _, proposal, _ = ACTIONS[chosen]
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="Принять", callback_data="irp2:" + token + ":y", style="success"),
@@ -338,7 +339,7 @@ def install_inline_rp(dp, bot):
             await call.answer("Некорректное действие.", show_alert=True)
             return
         async with lock:
-            row = _load(token)
+            row = await asyncio.to_thread(_load, token)
             if not row or row[0] != "rp" or row[6] or choice not in ("y", "n"):
                 await call.answer("Действие уже завершено или недоступно.", show_alert=True)
                 return
@@ -365,7 +366,7 @@ def install_inline_rp(dp, bot):
             except TelegramBadRequest:
                 await call.answer("Действие уже завершено или недоступно.", show_alert=True)
                 return
-            _finish(token)
+            await asyncio.to_thread(_finish, token)
             await call.answer()
 
     # Совместимость с ранее отправленными РП-кнопками.
