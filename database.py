@@ -343,9 +343,34 @@ def init_db():
             user_id          BIGINT PRIMARY KEY,
             balance          BIGINT DEFAULT 0,
             last_interest_at TEXT,
-            total_earned     BIGINT DEFAULT 0
+            total_earned     BIGINT DEFAULT 0,
+            prestige         BIGINT DEFAULT 0,
+            prestige_days    BIGINT DEFAULT 0,
+            last_interest_day TEXT
         )
     """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS bank_daily_activity (
+            user_id BIGINT NOT NULL,
+            day_key TEXT NOT NULL,
+            message_count BIGINT DEFAULT 0,
+            PRIMARY KEY (user_id, day_key)
+        )
+    """)
+    cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'banks'")
+    bank_cols = {row[0] for row in cur.fetchall()}
+    for col, col_type in {
+        "prestige": "BIGINT DEFAULT 0",
+        "prestige_days": "BIGINT DEFAULT 0",
+        "last_interest_day": "TEXT",
+    }.items():
+        if col not in bank_cols:
+            cur.execute(f"ALTER TABLE banks ADD COLUMN {col} {col_type}")
+    initial_bank_day = (_now_krasnoyarsk().date() - timedelta(days=1)).isoformat()
+    cur.execute(
+        "UPDATE banks SET last_interest_day = %s WHERE last_interest_day IS NULL",
+        (initial_bank_day,)
+    )
     cur.execute("""
         CREATE TABLE IF NOT EXISTS anon_messages (
             id         BIGSERIAL PRIMARY KEY,
@@ -1926,158 +1951,216 @@ def _hours_since_last_00(last_dt: datetime, now: datetime) -> tuple:
     return hours, now_full
 
 
+BANK_PRESTIGE = [
+    {"name": "Бронзовый", "rate": 0.03, "threshold": 100_000, "days": 0},
+    {"name": "Серебряный", "rate": 0.05, "threshold": 500_000, "days": 0},
+    {"name": "Золотой", "rate": 0.06, "threshold": 2_000_000, "days": 7},
+    {"name": "Алмазный", "rate": 0.08, "threshold": 10_000_000, "days": 30},
+    {"name": "Легендарный", "rate": 0.10, "threshold": 100_000_000, "days": 90},
+    {"name": "Бесконечный", "rate": 0.15, "threshold": None, "days": None},
+]
+
+
+def _bank_today():
+    return _now_krasnoyarsk().date()
+
+
 def bank_ensure(user_id: int):
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute("SELECT user_id FROM banks WHERE user_id = %s", (user_id,))
-    if cur.fetchone() is None:
-        cur.execute(
-            "INSERT INTO banks (user_id, balance, last_interest_at, total_earned) "
-            "VALUES (%s, 0, %s, 0)",
-            (user_id, _now_krasnoyarsk().isoformat())
-        )
-        conn.commit()
-    release_conn(conn)
-
-
-def _calc_interest(user_id: int) -> int:
-    conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
-        "SELECT balance, last_interest_at FROM banks WHERE user_id = %s",
-        (user_id,)
-    )
-    row = cur.fetchone()
-    release_conn(conn)
-
-    if not row:
-        return 0
-
-    balance, last_at = row
-    if not last_at:
-        return 0
-
-    try:
-        last_dt = datetime.fromisoformat(last_at)
-    except ValueError:
-        return 0
-
-    now = _now_krasnoyarsk()
-    vip = is_vip_active(user_id)
-    interval_hours = 2 if vip else 4
-    interval = timedelta(hours=interval_hours)
-
-    # Начисляем только за полностью прошедшие интервалы.
-    elapsed_seconds = (now - last_dt).total_seconds()
-    intervals = int(elapsed_seconds // interval.total_seconds())
-    if intervals <= 0:
-        return 0
-
-    # Проценты начисляются, если игрок проявлял активность за последний час.
-    conn = get_conn()
-    cur = conn.cursor()
-    cur.execute("SELECT last_activity FROM users WHERE user_id = %s", (user_id,))
-    act_row = cur.fetchone()
-    release_conn(conn)
-
-    if not act_row or not act_row[0]:
-        return 0
-
-    try:
-        last_activity_dt = datetime.fromisoformat(act_row[0])
-        if (now - last_activity_dt).total_seconds() > 3600:
-            return 0
-    except ValueError:
-        return 0
-
-    # Ставка за одно начисление: VIP — 2% раз в 2 часа,
-    # обычный игрок — 1% раз в 4 часа.
-    rate = 0.02 if vip else 0.01
-    cap = 1_000_000 if vip else 500_000
-    effective_balance = min(balance, cap) if balance > 0 else 0
-    earned = int(effective_balance * rate * intervals) if effective_balance > 0 else 0
-
-    # Сохраняем остаток времени до следующего полного интервала.
-    next_interest_at = last_dt + interval * intervals
-    conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
-        "UPDATE banks SET balance = balance + %s, "
-        "last_interest_at = %s, "
-        "total_earned = total_earned + %s "
-        "WHERE user_id = %s",
-        (earned, next_interest_at.isoformat(), earned, user_id)
-    )
-    conn.commit()
-    release_conn(conn)
-    return earned
-
-def bank_get(user_id: int) -> dict:
-    """Получает банк и начисляет проценты в рамках одного подключения к БД."""
-    conn = get_conn()
-    earned = 0
     try:
         cur = conn.cursor()
-        now = _now_krasnoyarsk()
+        initial_day = (_bank_today() - timedelta(days=1)).isoformat()
         cur.execute(
-            "INSERT INTO banks (user_id, balance, last_interest_at, total_earned) "
-            "VALUES (%s, 0, %s, 0) ON CONFLICT (user_id) DO NOTHING",
-            (user_id, now.isoformat())
+            "INSERT INTO banks (user_id, balance, last_interest_at, total_earned, prestige, prestige_days, last_interest_day) "
+            "VALUES (%s, 0, %s, 0, 0, 0, %s) ON CONFLICT (user_id) DO NOTHING",
+            (_now_krasnoyarsk().isoformat(), initial_day, user_id)
         )
+        conn.commit()
+    finally:
+        release_conn(conn)
+
+
+def bank_record_daily_message(user_id: int, at=None):
+    """Учитывает каждое входящее сообщение пользователя во всех чатах бота."""
+    now = at or _now_krasnoyarsk()
+    day_key = now.date().isoformat()
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
         cur.execute(
-            "SELECT b.balance, b.last_interest_at, b.total_earned, "
-            "u.vip_until, u.last_activity "
-            "FROM banks b LEFT JOIN users u ON u.user_id = b.user_id "
-            "WHERE b.user_id = %s",
+            "INSERT INTO bank_daily_activity (user_id, day_key, message_count) "
+            "VALUES (%s, %s, 1) "
+            "ON CONFLICT (user_id, day_key) DO UPDATE "
+            "SET message_count = bank_daily_activity.message_count + 1",
+            (user_id, day_key)
+        )
+        conn.commit()
+    finally:
+        release_conn(conn)
+
+
+def bank_process_daily_interest():
+    """Обрабатывает все завершённые сутки; повторный запуск безопасен."""
+    yesterday = _bank_today() - timedelta(days=1)
+    conn = get_conn()
+    processed = 0
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT b.user_id, b.balance, b.prestige, b.prestige_days, "
+            "b.last_interest_day, u.vip_until "
+            "FROM banks b LEFT JOIN users u ON u.user_id = b.user_id"
+        )
+        rows = cur.fetchall()
+        for user_id, balance, prestige, prestige_days, last_day, vip_until in rows:
+            try:
+                last_date = datetime.fromisoformat(last_day).date() if last_day else yesterday - timedelta(days=1)
+            except (TypeError, ValueError):
+                last_date = yesterday - timedelta(days=1)
+            day = last_date + timedelta(days=1)
+            while day <= yesterday:
+                # VIP определяется на момент окончания обрабатываемых суток.
+                vip = False
+                if vip_until:
+                    try:
+                        vip_dt = datetime.fromisoformat(vip_until)
+                        if vip_dt.tzinfo is not None:
+                            vip_dt = vip_dt.replace(tzinfo=None)
+                        vip = vip_dt >= datetime.combine(day, datetime.max.time())
+                    except (TypeError, ValueError):
+                        vip = False
+                cur.execute(
+                    "SELECT message_count FROM bank_daily_activity "
+                    "WHERE user_id = %s AND day_key = %s",
+                    (user_id, day.isoformat())
+                )
+                activity_row = cur.fetchone()
+                messages = int(activity_row[0] or 0) if activity_row else 0
+                eligible = vip or messages >= 20
+                if eligible and balance > 0:
+                    tier = BANK_PRESTIGE[min(max(int(prestige or 0), 0), len(BANK_PRESTIGE) - 1)]
+                    earned = int(balance * tier["rate"])
+                    balance += earned
+                    prestige_days = int(prestige_days or 0) + 1
+                    cur.execute(
+                        "UPDATE banks SET balance = %s, total_earned = total_earned + %s, "
+                        "prestige_days = %s, last_interest_day = %s WHERE user_id = %s",
+                        (balance, earned, prestige_days, day.isoformat(), user_id)
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE banks SET last_interest_day = %s WHERE user_id = %s",
+                        (day.isoformat(), user_id)
+                    )
+                processed += 1
+                day += timedelta(days=1)
+        conn.commit()
+        return processed
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        release_conn(conn)
+
+
+def bank_get(user_id: int) -> dict:
+    """Возвращает состояние банка; проценты начисляет ежедневный планировщик."""
+    bank_ensure(user_id)
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT balance, total_earned, prestige, prestige_days, last_interest_day "
+            "FROM banks WHERE user_id = %s",
+            (user_id,)
+        )
+        row = cur.fetchone()
+        cur.execute(
+            "SELECT message_count FROM bank_daily_activity WHERE user_id = %s AND day_key = %s",
+            (user_id, _bank_today().isoformat())
+        )
+        activity = cur.fetchone()
+        messages = int(activity[0] or 0) if activity else 0
+        if not row:
+            return {
+                "balance": 0, "total_earned": 0, "prestige": 0,
+                "prestige_days": 0, "last_interest_day": None,
+                "earned_now": 0, "daily_messages": messages,
+            }
+        balance, total_earned, prestige, prestige_days, last_day = row
+        prestige = min(max(int(prestige or 0), 0), len(BANK_PRESTIGE) - 1)
+        tier = BANK_PRESTIGE[prestige]
+        return {
+            "balance": int(balance or 0),
+            "total_earned": int(total_earned or 0),
+            "prestige": prestige,
+            "prestige_name": tier["name"],
+            "rate": tier["rate"],
+            "next_threshold": tier["threshold"],
+            "required_days": tier["days"],
+            "prestige_days": int(prestige_days or 0),
+            "last_interest_day": last_day,
+            "earned_now": 0,
+            "daily_messages": messages,
+        }
+    finally:
+        release_conn(conn)
+
+
+def bank_do_prestige(user_id: int) -> dict:
+    """Добровольный переход на следующий престиж с переносом 50% баланса."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        begin_write(conn, cur)
+        cur.execute(
+            "SELECT balance, prestige, prestige_days FROM banks WHERE user_id = %s",
             (user_id,)
         )
         row = cur.fetchone()
         if not row:
-            conn.commit()
-            return {"balance": 0, "last_interest_at": None, "total_earned": 0, "earned_now": 0}
-
-        balance, last_at, total_earned, vip_until, last_activity = row
-        vip = False
-        if vip_until:
-            try:
-                vip = datetime.fromisoformat(vip_until) > datetime.now()
-            except (TypeError, ValueError):
-                pass
-
-        if last_at and last_activity:
-            try:
-                last_dt = datetime.fromisoformat(last_at)
-                activity_dt = datetime.fromisoformat(last_activity)
-                interval = timedelta(hours=2 if vip else 4)
-                activity_window = timedelta(hours=2 if vip else 4)
-                intervals = int((now - last_dt).total_seconds() // interval.total_seconds())
-                if intervals > 0 and timedelta(0) <= (now - activity_dt) <= activity_window:
-                    rate = 0.02 if vip else 0.01
-                    cap = 1_000_000 if vip else 500_000
-                    effective_balance = min(balance, cap) if balance > 0 else 0
-                    earned = int(effective_balance * rate * intervals) if effective_balance > 0 else 0
-                    next_interest_at = last_dt + interval * intervals
-                    cur.execute(
-                        "UPDATE banks SET balance = balance + %s, "
-                        "last_interest_at = %s, total_earned = total_earned + %s "
-                        "WHERE user_id = %s",
-                        (earned, next_interest_at.isoformat(), earned, user_id)
-                    )
-                    balance += earned
-                    total_earned += earned
-                    last_at = next_interest_at.isoformat()
-            except (TypeError, ValueError, OverflowError):
-                pass
-
+            conn.rollback()
+            return {"ok": False, "error": "Банк не найден"}
+        balance, prestige, prestige_days = row
+        prestige = int(prestige or 0)
+        if prestige >= len(BANK_PRESTIGE) - 1:
+            conn.rollback()
+            return {"ok": False, "error": "У тебя уже максимальный престиж"}
+        tier = BANK_PRESTIGE[prestige]
+        threshold = tier["threshold"]
+        required_days = int(tier["days"] or 0)
+        if int(balance or 0) < int(threshold or 0):
+            conn.rollback()
+            return {"ok": False, "error": f"Нужно накопить {threshold:,} msg"}
+        if int(prestige_days or 0) < required_days:
+            conn.rollback()
+            return {"ok": False, "error": f"Нужно ещё {required_days - int(prestige_days or 0)} дней с начислениями"}
+        carried = int(balance or 0) // 2
+        lost = int(balance or 0) - carried
+        next_tier = BANK_PRESTIGE[prestige + 1]
+        cur.execute(
+            "UPDATE banks SET balance = %s, prestige = %s, prestige_days = 0 "
+            "WHERE user_id = %s",
+            (carried, prestige + 1, user_id)
+        )
         conn.commit()
         return {
-            "balance": balance,
-            "last_interest_at": last_at,
-            "total_earned": total_earned,
-            "earned_now": earned,
+            "ok": True, "old_balance": int(balance or 0),
+            "carried": carried, "lost": lost,
+            "prestige": prestige + 1,
+            "prestige_name": next_tier["name"],
+            "rate": next_tier["rate"],
         }
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         release_conn(conn)
+
+
+def _calc_interest(user_id: int) -> int:
+    """Старый почасовой механизм отключён; начисления выполняются раз в сутки."""
+    return 0
 
 
 def bank_put(user_id: int, amount: int) -> tuple:
@@ -2090,17 +2173,6 @@ def bank_put(user_id: int, amount: int) -> tuple:
     info = bank_get(user_id)
     current_bank = info["balance"]
     
-    vip = is_vip_active(user_id)
-    max_limit = BANK_MAX_BALANCE_VIP if vip else BANK_MAX_BALANCE_NORMAL
-
-    # Если банк уже переполнен
-    if current_bank >= max_limit:
-        return False, f"У тебя уже максимум в банке ({max_limit:,} msg)!", current_bank, get_balance(user_id), 0
-
-    # Если попытка положить больше лимита
-    space_left = max_limit - current_bank
-    if amount > space_left:
-        return False, f"Лимит банка {max_limit:,} msg. Ты можешь положить еще не более <b>{space_left:,}</b> msg.", current_bank, get_balance(user_id), space_left
 
     conn = get_conn()
     cur = conn.cursor()
