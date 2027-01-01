@@ -744,7 +744,7 @@ async def handle_buy_stars_link(request):
 
 
 # =====================================
-#  ПЛАТЕЖИ (TELEGRAM STARS) — свой токен, свои обработчики
+#  Telegram Stars purchases moved to @AminaPaymentsGame
 # =====================================
 
 async def index_handler(request):
