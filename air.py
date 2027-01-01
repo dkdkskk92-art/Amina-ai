@@ -8804,7 +8804,7 @@ async def _db_backup_loop():
 # =====================================
 
 async def _bank_daily_interest_loop():
-    """Проверяет завершение суток и начисляет проценты в 00:00 по Красноярску."""
+    """Начисляет проценты вскоре после 00:00 по Красноярску и догоняет пропущенные дни."""
     while True:
         try:
             processed = await asyncio.to_thread(bank_process_daily_interest)
@@ -8812,7 +8812,13 @@ async def _bank_daily_interest_loop():
                 print(f"[BANK] Обработано дневных записей: {processed}")
         except Exception as exc:
             print(f"[BANK] Ошибка ежедневного начисления: {exc}")
-        await asyncio.sleep(30)
+
+        now = datetime.now(timezone(timedelta(hours=7)))
+        next_midnight = (now + timedelta(days=1)).replace(
+            hour=0, minute=0, second=1, microsecond=0
+        )
+        delay = max(1, (next_midnight - now).total_seconds())
+        await asyncio.sleep(delay)
 
 
 async def main():
