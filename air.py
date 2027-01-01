@@ -2876,23 +2876,11 @@ async def _handle_case_open(message: Message, case_key: str):
     await asyncio.to_thread(ensure_user, user)
 
     if case_key == "lcase":
-        ready, cooldown_text = _get_case_cooldown_info(user.id, case_key)
-        if not ready:
-            await message.answer(f"⏳ Легендарный кейс будет доступен через: {cooldown_text.replace('⏱️ ', '')}")
-            return
-        try:
-            await bot.send_invoice(
-                chat_id=message.chat.id,
-                title="👑 Легендарный кейс",
-                description="Открытие легендарного кейса за 25 Telegram Stars",
-                payload=f"lcase_{user.id}_25",
-                provider_token="",
-                currency="XTR",
-                prices=[LabeledPrice(label="Легендарный кейс", amount=25)],
-            )
-        except Exception as e:
-            print(f"[LCASE] Не удалось создать счёт: {e}")
-            await message.answer("❌ Не удалось создать счёт Telegram Stars. Попробуй позже.")
+        await message.answer(
+            "👑 <b>Оплата легендарного кейса перенесена в @AminaPaymentsGame.</b>",
+            parse_mode="HTML",
+            reply_markup=payments_bot_keyboard(),
+        )
         return
 
     lock = get_user_lock(user.id)
@@ -3122,7 +3110,7 @@ def _build_cases_page(user_id: int, page: int) -> tuple:
 
         is_stars_case = bool(case_data.get("stars_price"))
         price_text = f"{case_data['stars_price']} ⭐ Telegram Stars" if is_stars_case else f"{case_data['price']:,} msg"
-        button_text = f"{emoji} Открыть за {case_data['stars_price']} ⭐" if is_stars_case else f"{emoji} Крутить ({case_data['price']:,})"
+        button_text = "👑 Открыть в боте оплаты" if is_stars_case else f"{emoji} Крутить ({case_data['price']:,})"
         text = (
             f"{emoji} <b>{name}</b>\n"
             f"\n"
@@ -3388,22 +3376,13 @@ async def _cb_case_buy_locked(callback: CallbackQuery):
         await _wedding_case_animation(callback.message, owner_id, couple_info)
         return
 
-    # Легендарный кейс оплачивается только Telegram Stars.
+    # Покупка легендарного кейса перенесена в отдельного платежного бота.
     if case_key == "lcase":
-        try:
-            await bot.send_invoice(
-                chat_id=callback.message.chat.id,
-                title="👑 Легендарный кейс",
-                description="Открытие легендарного кейса за 25 Telegram Stars",
-                payload=f"lcase_{owner_id}_25",
-                provider_token="",
-                currency="XTR",
-                prices=[LabeledPrice(label="Легендарный кейс", amount=25)],
-            )
-            await callback.answer("Счёт на 25 ⭐ отправлен")
-        except Exception as e:
-            print(f"[LCASE] Не удалось создать счёт: {e}")
-            await callback.answer("❌ Не удалось создать счёт Stars", show_alert=True)
+        await callback.answer("Оплата перенесена в @AminaPaymentsGame", show_alert=True)
+        await callback.message.answer(
+            "👑 Оплатить легендарный кейс можно в @AminaPaymentsGame.",
+            reply_markup=payments_bot_keyboard(),
+        )
         return
 
     # ─── Атомарная покупка и фиксация кулдауна ───
@@ -5009,9 +4988,8 @@ HELP_CATEGORIES = {
         "text": (
             "👑 <code>/buyvip [недели]</code> — купить VIP за msg. Одна неделя стоит 4 000 msg. Пример: <code>/buyvip 2</code>.\n"
             "💡 <code>/vipinfo</code> — посмотреть возможности и срок действия VIP.\n"
-            "⭐ <code>/buymsg</code> — открыть меню покупки msg за Telegram Stars. Выбери пакет и подтверди оплату в Telegram.\n"
-            "👑 <b>Легендарный кейс:</b> <code>/lcase</code> или кнопка в <code>/cases</code> — отдельная покупка за 25 ⭐. Оплата проходит через официальный счёт Telegram Stars.\n\n"
-            "После оплаты дождись сообщения бота об успешной покупке. Не отправляй оплату повторно, если счёт уже оплачен."
+            "⭐ <b>Пополнение msg за Stars, покупка VIP за Stars и легендарного кейса:</b> @AminaPaymentsGame.\n\n"
+            "Покупка VIP за игровую валюту msg по-прежнему доступна командой <code>/buyvip</code>."
         ),
     },
     "info": {
@@ -5479,232 +5457,56 @@ def get_package_by_stars(stars: int):
     return None
 
 # ====================================
-#  /buymsg — покупка msg за звёзды
+#  Telegram Stars purchases moved to @AminaPaymentsGame
 # ====================================
+
+PAYMENTS_BOT_URL = "https://t.me/AminaPaymentsGame"
+
+
+def payments_bot_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="⭐ Перейти в @AminaPaymentsGame", url=PAYMENTS_BOT_URL)
+    ]])
+
 
 @dp.message(Command("buymsg"))
 async def cmd_buymsg(message: Message):
-    log_cmd("⭐ /buymsg", message)
-    user = message.from_user
-    await asyncio.to_thread(ensure_user, user)
-
-    rows = []
-    row = []
-
-    for msg_amount, stars, bonus in BUY_PACKAGES:
-        text = f"{_short_num(msg_amount)} msg — {stars} ⭐"
-
-        row.append(InlineKeyboardButton(
-            text=text,
-            callback_data=f"buy_pkg_{stars}"
-        ))
-
-        if len(row) == 2:
-            rows.append(row)
-            row = []
-
-    if row:
-        rows.append(row)
-
-    kb = InlineKeyboardMarkup(inline_keyboard=rows)
-
+    log_cmd("⭐ /buymsg → payments bot", message)
     await message.answer(
-        f"⭐ <b>Покупка msg за Telegram Stars</b>\n\n"
-        f"└─ Курс: <b>1 ⭐ = 1 000 msg</b>\n"
-        f"└─ Бонус до <b>+25%</b> на крупные пакеты\n\n"
-        f"<b>Выбери пакет:</b>",
+        "⭐ <b>Покупки за Telegram Stars перенесены!</b>\n\n"
+        "Пополнение msg, покупка VIP и легендарного кейса теперь доступны "
+        "в отдельном боте @AminaPaymentsGame.",
         parse_mode="HTML",
-        reply_markup=kb
+        reply_markup=payments_bot_keyboard(),
     )
 
+
 @dp.callback_query(lambda c: c.data.startswith("buy_pkg_"))
-async def cb_buy_pkg(callback: CallbackQuery):
-    data = callback.data
+async def cb_buy_pkg_moved(callback: CallbackQuery):
+    await callback.answer("Покупки перенесены в @AminaPaymentsGame", show_alert=True)
+    await callback.message.answer(
+        "⭐ Покупки за Telegram Stars теперь проходят в @AminaPaymentsGame.",
+        reply_markup=payments_bot_keyboard(),
+    )
 
-    try:
-        stars = int(data.replace("buy_pkg_", ""))
-    except ValueError:
-        await callback.answer("⚠️ Ошибка данных", show_alert=True)
-        return
-
-    # Проверяем, что такой пакет существует
-    package = get_package_by_stars(stars)
-    if package is None:
-        await callback.answer("⚠️ Пакет не найден", show_alert=True)
-        return
-
-    msg_amount, bonus = package
-
-    user_id = callback.from_user.id
-    await asyncio.to_thread(ensure_user, callback.from_user)
-
-    # Отправляем счёт
-    try:
-        await bot.send_invoice(
-            chat_id=callback.message.chat.id,
-            title=f"{msg_amount:,} msg",
-            description=f"Покупка {msg_amount:,} msg за {stars} ⭐",
-            payload=f"buymsg_{user_id}_{stars}",
-            provider_token="",
-            currency="XTR",
-            prices=[LabeledPrice(label="msg", amount=stars)],
-        )
-    except Exception as e:
-        print(f"[PAYMENT] Ошибка отправки счёта: {e}")
-        await callback.answer(
-            "❌ Не удалось создать счёт, попробуй позже",
-            show_alert=True
-        )
-        return
-
-    await callback.answer()
-
-    try:
-        await callback.message.edit_reply_markup(reply_markup=None)
-    except Exception:
-        pass
 
 @dp.pre_checkout_query()
-async def pre_checkout_handler(pre_checkout_query: PreCheckoutQuery):
-    """Проверяем счёт до списания Stars."""
-    try:
-        parts = (pre_checkout_query.invoice_payload or '').split('_')
-        if pre_checkout_query.currency != 'XTR' or len(parts) not in (3, 4):
-            raise ValueError('invalid currency or payload')
-        action, raw_user_id, raw_value = parts[:3]
-        is_sale_invoice = len(parts) == 4 and parts[3] == 'ny'
-        if len(parts) == 4 and not is_sale_invoice:
-            raise ValueError('unknown invoice marker')
-        if is_sale_invoice and not new_year_sale_active():
-            raise ValueError('New Year sale has ended')
-        owner_id = int(raw_user_id)
-        value = int(raw_value)
-        if owner_id != pre_checkout_query.from_user.id or value <= 0:
-            raise ValueError('invoice owner/value mismatch')
-        if action == 'buymsg':
-            package = get_package_by_stars(value)
-            expected_amount = discounted_price(value, minimum=1) if is_sale_invoice else value
-            if package is None or pre_checkout_query.total_amount != expected_amount:
-                raise ValueError('unknown package or wrong amount')
-        elif action == 'lcase':
-            expected_amount = discounted_price(25, minimum=1) if is_sale_invoice else 25
-            if value != 25 or pre_checkout_query.total_amount != expected_amount:
-                raise ValueError('wrong legendary case amount')
-            cooldown_seconds = 0 if await asyncio.to_thread(is_vip_active, owner_id) else 60 * 60
-            if not claim_case_cooldown_if_available(owner_id, 'lcase', cooldown_seconds):
-                raise ValueError('legendary case cooldown is active')
-        elif action == 'buyvip':
-            expected_amount = discounted_price(10, minimum=1) if is_sale_invoice else 10
-            if value != 7 or pre_checkout_query.total_amount != expected_amount:
-                raise ValueError('wrong VIP invoice amount or duration')
-        else:
-            raise ValueError('unsupported Stars invoice action')
-        await pre_checkout_query.answer(ok=True)
-        print(f'[PAYMENT] Pre-checkout OK: user={owner_id}, action={action}, amount={pre_checkout_query.total_amount}')
-    except Exception as e:
-        print(f'[PAYMENT] Pre-checkout rejected: {e}')
-        try:
-            await pre_checkout_query.answer(ok=False, error_message='Счёт недействителен. Создайте новый счёт через бота.')
-        except Exception:
-            pass
+async def reject_legacy_pre_checkout(pre_checkout_query: PreCheckoutQuery):
+    """Отклоняем ранее созданные счета: новые Stars-покупки проводятся отдельным ботом."""
+    await pre_checkout_query.answer(
+        ok=False,
+        error_message="Платежи перенесены в @AminaPaymentsGame. Создайте новый счёт там.",
+    )
+
 
 @dp.message(F.successful_payment)
-async def successful_payment_handler(message: Message):
-    """Проверяет платёж и атомарно фиксирует charge_id вместе с выдачей покупки."""
-    user = message.from_user
-    payment = message.successful_payment
-    charge_id = payment.telegram_payment_charge_id
-    payload = payment.invoice_payload or ''
-    print(f'[PAYMENT] Successful payment: user={user.id}, stars={payment.total_amount}, charge={charge_id}, payload={payload}')
-    try:
-        parts = payload.split('_')
-        if payment.currency != 'XTR' or len(parts) not in (3, 4):
-            raise ValueError('invalid currency or payload')
-        action, raw_user_id, raw_value = parts[:3]
-        is_sale_invoice = len(parts) == 4 and parts[3] == 'ny'
-        if len(parts) == 4 and not is_sale_invoice:
-            raise ValueError('unknown invoice marker')
-        if is_sale_invoice and not new_year_sale_active():
-            raise ValueError('New Year sale has ended')
-        payload_user_id = int(raw_user_id)
-        value = int(raw_value)
-        if payload_user_id != user.id or value <= 0:
-            raise ValueError('invoice owner/value mismatch')
-        if action == 'buymsg':
-            package = get_package_by_stars(value)
-            expected_amount = discounted_price(value, minimum=1) if is_sale_invoice else value
-            if package is None or payment.total_amount != expected_amount:
-                raise ValueError('unknown package or wrong amount')
-            reward_type, reward_value = 'msg', int(package[0])
-        elif action == 'lcase':
-            expected_amount = discounted_price(25, minimum=1) if is_sale_invoice else 25
-            if value != 25 or payment.total_amount != expected_amount:
-                raise ValueError('wrong legendary case amount')
-            # Оплаченный ранее счёт не теряем: выдаём покупку, а кулдаун фиксируем атомарно.
-            kind, prize_amount, vip_days = _roll_case_item(CASES['lcase'])
-            if kind == 'vip':
-                reward_type, reward_value = 'lcase_vip', int(vip_days)
-            else:
-                reward_type, reward_value = 'lcase_msg', int(prize_amount)
-        elif action == 'buyvip':
-            expected_amount = discounted_price(10, minimum=1) if is_sale_invoice else 10
-            if value != 7 or payment.total_amount != expected_amount:
-                raise ValueError('wrong VIP invoice amount or duration')
-            reward_type, reward_value = 'vip', int(value)
-        else:
-            raise ValueError('unsupported invoice action')
-    except Exception as e:
-        print(f'[PAYMENT] Validation failed: {e}; payload={payload!r}')
-        await message.answer('❌ <b>Не удалось проверить платёж.</b> Обратитесь в поддержку: /paysupport', parse_mode='HTML')
-        return
-
-    await asyncio.to_thread(ensure_user, user)
-    result = None
-    for attempt in range(3):
-        result = process_star_payment(user.id, payment.total_amount, charge_id, payment.provider_payment_charge_id or '', reward_type, reward_value)
-        if result.get('ok') or result.get('duplicate'):
-            break
-        if attempt < 2:
-            await asyncio.sleep(0.5 * (attempt + 1))
-    if result.get('duplicate'):
-        await message.answer('⚠️ Этот платёж уже был обработан. Повторное начисление не выполнено.')
-        return
-    if not result.get('ok'):
-        print(f'[PAYMENT] Atomic processing failed: {result.get("error")}')
-        await message.answer('⚠️ Оплата подтверждена Telegram, но автоматическая выдача не завершилась. Обратитесь в поддержку: /paysupport', parse_mode='HTML')
-        return
-
-    if reward_type == 'msg':
-        msg_amount, bonus = package
-        bonus_line = f'\n└─ 🎁 Бонус: <b>+{bonus}%</b>' if bonus > 0 else ''
-        await message.answer(
-            f'✅ <b>Платёж получен!</b>\n\n└─ ⭐ Оплачено: <b>{payment.total_amount}</b> Stars\n'
-            f'└─ 🧾 Код платежа: <code>{result["payment_code"]}</code>{bonus_line}\n'
-            f'└─ 💰 Начислено: <b>+{msg_amount:,}</b> msg\n└─ Баланс: {result["balance"]:,} msg\n\nСпасибо за поддержку!',
-            parse_mode='HTML')
-        await _check_and_notify_achievements(user.id, message.chat.id)
-        await log_to_channel(f'💳 <b>Платёж Stars (msg)</b>\n└─ Юзер: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>{payment.total_amount} ⭐</b>\n└─ Начислено: <b>{msg_amount:,} msg</b>\n└─ Код: <code>{result["payment_code"]}</code>')
-    elif reward_type == 'vip':
-        until_dt = datetime.fromisoformat(result['vip_until'])
-        await message.answer(
-            f'👑 <b>VIP активирован!</b>\n\n'
-            f'└─ ⭐ Оплачено: <b>{payment.total_amount} Telegram Stars</b>\n'
-            f'└─ Срок: <b>{reward_value} дней</b>\n'
-            f'└─ До: <b>{until_dt.strftime("%d.%m.%Y %H:%M")}</b>',
-            parse_mode='HTML'
-        )
-        await log_to_channel(
-            f'👑 <b>Покупка VIP за Stars</b>\n'
-            f'└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n'
-            f'└─ Оплачено: <b>{payment.total_amount} ⭐</b>\n'
-            f'└─ Срок: <b>{reward_value} дней</b>'
-        )
-    elif reward_type == 'lcase_vip':
-        await message.answer(f'🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n└─ 🎁 Твой приз: <b>👑 VIP на {reward_value} дней</b>\n\nСпасибо за покупку!', parse_mode='HTML')
-        await log_to_channel(f'👑 <b>Легендарный кейс</b>\n└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>25 ⭐</b>\n└─ Приз: <b>VIP на {reward_value} дней</b>')
-    else:
-        await message.answer(f'🎉 <b>ЛЕГЕНДАРНЫЙ КЕЙС ОТКРЫТ!</b>\n\n└─ ⭐ Оплачено: <b>25 Telegram Stars</b>\n└─ 🎁 Твой приз: <b>💰 +{reward_value:,} msg</b>\n\nСпасибо за покупку!', parse_mode='HTML')
-        await log_to_channel(f'👑 <b>Легендарный кейс</b>\n└─ Игрок: {user.full_name} (<code>{user.id}</code>)\n└─ Оплачено: <b>25 ⭐</b>\n└─ Приз: <b>+{reward_value:,} msg</b>')
+async def legacy_successful_payment_notice(message: Message):
+    """Защита на случай неожиданного старого платежа; не выдаём товар повторно."""
+    print(f"[PAYMENT] Unexpected legacy payment: user={message.from_user.id}")
+    await message.answer(
+        "⚠️ Этот платёж относится к старой системе Амины. "
+        "Напишите в поддержку @AntonVodka и приложите чек Telegram.",
+    )
 
 
 @dp.message(Command("paysupport"))
@@ -5966,184 +5768,16 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
                 if elapsed < DAILY_COOLDOWN:
                     remaining = DAILY_COOLDOWN - elapsed
                     daily_line = f"⏱️ {remaining.seconds // 3600}ч {(remaining.seconds % 3600) // 60}м"
-            except (TypeError, ValueError):
-                pass
-        warn_count = data["warn_count"] or 0
-        E_VIP, E_GIFT = _pr(use_premium, "vip"), _pr(use_premium, "gift")
-        E_FIRE, E_WARN = _pr(use_premium, "fire"), _pr(use_premium, "warn")
-        warn_line = f"\n{E_WARN} Варны: <b>{warn_count}/{WARN_LIMIT}</b>" + (" (лимит!)" if warn_count >= WARN_LIMIT else "") if warn_count > 0 else ""
-        text = (
-            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n{E_VIP} <b>СТАТУС</b>\n"
-            f"▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱\n\n"
-            f"{E_VIP} VIP: <b>{vip_line}</b>\n"
-            f"{E_GIFT} /daily: <b>{daily_line}</b>\n"
-            f"{E_FIRE} Streak: <b>{streak}/7</b>{warn_line}"
-        )
-    else:
-        rank = get_user_rank(uid)
-        unlocked = set(data["achievement_ids"] or [])
-        ach_count = data["achievement_count"] or 0
-        ach_emojis = []
-        for ach_id in list(unlocked)[:10]:
-            info = get_achievement_info(ach_id)
-            if info:
-                ach_emojis.append(info[0])
-        ach_emojis_line = " ".join(ach_emojis) if ach_emojis else "нет"
-        balance = data["marriage_balance"] if data["marriage_id"] is not None else data["msg_count"]
-        stats = {
-            "total_messages": data["total_messages"] or 0,
-            "total_casino_games": data["total_casino_games"] or 0,
-            "total_casino_losses": data["total_casino_losses"] or 0,
-            "total_robs": data["total_robs"] or 0,
-            "total_gifts_sent": data["total_gifts_sent"] or 0,
-            "total_duel_wins": data["total_duel_wins"] or 0,
-        }
-        next_ach = None
-        for ach_id, emoji, name, field, threshold in ACHIEVEMENTS:
-            if ach_id in unlocked:
-                continue
-            if field == "msg_count":
-                current = balance or 0
-            elif field == "daily_streak":
-                current = data["daily_streak"] or 0
-            elif field == "top_rank":
-                current = 1 if rank == 1 and (balance or 0) > 0 else 0
-            elif field == "marriage_days":
-                try:
-                    current = max(0, (datetime.now() - datetime.fromisoformat(data["married_at"])).days) if data["married_at"] else 0
-                except (TypeError, ValueError):
-                    current = 0
-            elif field == "bank_balance":
-                current = bank_get(uid)["balance"]
-            else:
-                current = stats.get(field, 0)
-            percent = min(100, int((current / threshold) * 100)) if threshold > 0 else 0
-            next_ach = (ach_id, emoji, name, current, threshold, percent)
-            break
-
-        E_TROPHY, E_MEDAL = _pr(use_premium, "trophy"), _pr(use_premium, "medal")
-        if next_ach:
-            _, n_emoji, n_name, n_current, n_threshold, n_percent = next_ach
-            filled_ach = int(n_percent / 10)
-            ach_bar = "▰" * filled_ach + "▱" * (10 - filled_ach)
-            next_block = (
-                f"\n\n🎯 <b>Следующее:</b>\n"
-                f"└─ {n_emoji} «{html.escape(n_name)}»: {n_current:,}/{n_threshold:,}\n"
-                f"└─ {ach_bar} {n_percent}%"
-            )
-        else:
-            next_block = f"\n\n{E_TROPHY} <b>Все достижения открыты!</b>"
-        text = (
-            f"▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰\n{E_TROPHY} <b>ПРОГРЕСС</b>\n"
-            f"▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱\n\n"
-            f"{E_TROPHY} Место в топе: <b>#{rank}</b>\n"
-            f"{E_MEDAL} Достижения: <b>{ach_count}/{len(ACHIEVEMENTS)}</b>\n"
-            f"└─ {ach_emojis_line}{next_block}"
-        )
-    return text, kb
-
-
-
-# ===================================
-#  /profile — команда
-# ===================================
-@dp.message(Command("profile"))
-async def cmd_profile(message: Message):
-    log_cmd("👤 /profile", message)
-    target = message.from_user
-
-    # 1. Если это Reply — профиль автора исходного сообщения.
-    if message.reply_to_message is not None:
-        reply_user = getattr(message.reply_to_message, "from_user", None)
-        if reply_user is None:
-            _admin_diag(message, "PROFILE_REPLY_NO_USER", "reply has no from_user")
-            await message.answer("❌ Не удалось определить автора сообщения. Ответь на сообщение обычного участника.")
-            return
-        if reply_user.is_bot:
-            await message.answer("❌ Профиль бота недоступен.")
-            return
-        target = reply_user
-
-    # 2. Если передан аргумент (текст после команды)
-    else:
-        args = message.text.split()[1:]
-        if args:
-            arg = args[0]
-            
-            # Если это @username
-            if arg.startswith("@"):
-                found_id, found_name = find_user_id(message, arg)
-                if found_id is None:
-                    await message.answer("❌ Пользователь не найден")
-                    return
-
-                class TargetObj: pass
-                target = TargetObj()
-                target.id = found_id
-                target.username = None
-                target.full_name = found_name
-                target.is_bot = False
-            
-            # Если это числовой ID (custom_id)
-            elif arg.isdigit():
-                conn = pg()
-                cur = conn.cursor()
-                cur.execute("SELECT user_id, full_name, username FROM users WHERE custom_id = %s", (int(arg),))
-                row = cur.fetchone()
-                pg_close(conn)
-
-                if not row:
-                    await message.answer(f"❌ Пользователь с ID {arg} не найден в базе.")
-                    return
-
-                class TargetObj: pass
-                target = TargetObj()
-                target.id = row[0]
-                target.full_name = row[1] or f"ID:{arg}"
-                target.username = row[2]
-                target.is_bot = False
-            
-            else:
-                await message.answer("❌ Укажи @username или ID пользователя")
-                return
-
-    # Профиль казны скрыт
-    if target.id == BOT_TREASURY_ID:
-        await message.answer("🤖 Профиль казны скрыт")
-        return
-
-    # Синхронные запросы профиля выполняем вне event loop.
-    profile_started = time.perf_counter()
-    text, kb = await asyncio.to_thread(
-        _build_profile_page, target.id, message.from_user.id, 0
+     @dp.message(Command("paysupport"))
+async def cmd_paysupport(message: Message):
+    log_cmd("💬 /paysupport", message)
+    await message.answer(
+        "💬 <b>Поддержка по платежам перенесена.</b>\n\n"
+        "Открой @AminaPaymentsGame или напишите владельцу @AntonVodka, "
+        "если возникла проблема с уже совершённой оплатой.",
+        parse_mode="HTML",
+        reply_markup=payments_bot_keyboard(),
     )
-    profile_db_seconds = time.perf_counter() - profile_started
-    if profile_db_seconds >= 1.0:
-        print(f"[PROFILE_TIMING] build={profile_db_seconds:.3f}s user={target.id}")
-    if text is None:
-        await message.answer("❌ Профиль не найден")
-        return
-
-    avatar_started = time.perf_counter()
-    target_vip = await asyncio.to_thread(is_vip_active, target.id)
-    photo_id = await _get_avatar_photo(target.id, message.from_user.id, target_vip)
-    avatar_seconds = time.perf_counter() - avatar_started
-    total_seconds = time.perf_counter() - profile_started
-    if avatar_seconds >= 1.0 or total_seconds >= 2.0:
-        print(
-            f"[PROFILE_TIMING] avatar={avatar_seconds:.3f}s "
-            f"total_before_send={total_seconds:.3f}s user={target.id}"
-        )
-
-    if photo_id:
-        try:
-            await message.answer_photo(
-                photo=photo_id, caption=text, parse_mode="HTML",
-                reply_markup=kb, reply_to_message_id=message.message_id
-            )
-            return
-        except Exception as e:
-            print(f"[PROFILE] Ошибка отправки фото: {e}")
 
     # Fallback: текст без фото
     try:
