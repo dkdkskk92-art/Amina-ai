@@ -5634,6 +5634,7 @@ def _build_profile_page(target_id: int, viewer_id: int, page: int) -> tuple:
             f"{E_USER} <b>{safe_fname}</b> | ID: <code>{custom_id}</code>\n"
             f"{E_MONEY} Баланс: <b>{balance:,}</b> msg\n"
             f"{E_BANK} Банк: <b>{bank_info['balance']:,}</b> msg\n"
+            f"└─ {bank_info['prestige_name']}: <b>{bank_info['rate'] * 100:g}% в сутки</b>\n"
             f"👻 Имя: <b>{display_name}</b>{profanity_line}\n"
             f"{E_STAR} Репутация: <b>{rep}</b>{marriage_line}\n"
             f"📅 Регистрация: <b>{reg_date_str}</b>\n\n"
