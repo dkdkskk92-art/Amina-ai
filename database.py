@@ -2037,9 +2037,9 @@ def bank_process_daily_interest():
                 activity_row = cur.fetchone()
                 messages = int(activity_row[0] or 0) if activity_row else 0
                 eligible = vip or messages >= 20
-                if eligible and balance > 0:
-                    tier = BANK_PRESTIGE[min(max(int(prestige or 0), 0), len(BANK_PRESTIGE) - 1)]
-                    earned = int(balance * tier["rate"])
+                tier = BANK_PRESTIGE[min(max(int(prestige or 0), 0), len(BANK_PRESTIGE) - 1)]
+                earned = int(balance * tier["rate"]) if eligible and balance > 0 else 0
+                if earned > 0:
                     balance += earned
                     prestige_days = int(prestige_days or 0) + 1
                     cur.execute(
