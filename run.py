@@ -35,8 +35,7 @@ async def main():
     await site.start()
     print("[START] Mini App API запущен.")
     asyncio.create_task(air._duel_watchdog())
-    asyncio.create_task(air._db_backup_loop())
-    print("[START] Watchdog дуэлей и авто-бэкап запущены.")
+    print("[START] Watchdog дуэлей запущен; авто-отправка бэкапов отключена.")
     print("[START] Запускаю единственный Telegram polling.")
 
     try:
