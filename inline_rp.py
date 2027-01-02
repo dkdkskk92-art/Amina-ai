@@ -349,12 +349,12 @@ def install_inline_rp(dp, bot):
         if chosen is None:
             return
         if len(custom) > 20:
-            await message.reply("⚠️ Дополнительный текст к РП-команде: максимум 20 символов.")
+            await message.answer("⚠️ Дополнительный текст к РП-команде: максимум 20 символов.")
             return
         sender = message.from_user
         recipient = message.reply_to_message.from_user
         if recipient.is_bot or recipient.id == sender.id:
-            await message.reply("⚠️ Нельзя отправить РП-действие самому себе или боту.")
+            await message.answer("⚠️ Нельзя отправить РП-действие самому себе или боту.")
             return
         emoji, _, _, result = ACTIONS[chosen]
         sender_link = _mention(sender.id, sender.full_name, sender.username)
