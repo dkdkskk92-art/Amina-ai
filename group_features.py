@@ -21,6 +21,7 @@ router = Router(name="group_features")
 URL_RE = re.compile(r"(?i)(?:https?://|www\.)[^\s<>]+|(?:t\.me|telegram\.me)/[^\s<>]+|@[A-Za-z0-9_]{5,32}")
 USERNAME_RE = re.compile(r"^@?([A-Za-z0-9_]{5,32})$")
 PROFANITY_ROOTS = ("блять", "бляд", "сук", "хуй", "пизд", "еба", "ебу", "еби", "ебл", "ебн", "мудил", "мудоз", "муден", "гандон", "шлюх", "залуп", "манда", "говн", "дерьм")
+CUSTOM_PROFANITY_WORDS = set()
 LATIN_LOOKALIKES = str.maketrans({
     "a": "а", "c": "с", "e": "е", "k": "к", "m": "м",
     "o": "о", "p": "р", "t": "т", "x": "х", "y": "у",
@@ -62,6 +63,10 @@ def init_group_storage():
             group_id BIGINT NOT NULL,
             marked_at TEXT NOT NULL
         )""")
+        cur.execute("""CREATE TABLE IF NOT EXISTS profanity_words (
+            word TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL
+        )""")
         cur.execute("""CREATE TABLE IF NOT EXISTS group_member_activity (
             group_id BIGINT NOT NULL,
             user_id BIGINT NOT NULL,
@@ -101,18 +106,60 @@ def has_profanity_mark(user_id: int) -> bool:
         release_conn(conn)
 
 
+def _normalize_profanity_word(value: str) -> str:
+    return unicodedata.normalize("NFKC", value or "").strip().casefold().replace("ё", "е")
+
+
+def _load_custom_profanity_words():
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT word FROM profanity_words")
+        return {_normalize_profanity_word(row[0]) for row in cur.fetchall()}
+    finally:
+        release_conn(conn)
+
+
+def _add_custom_profanity_word(word: str) -> bool:
+    normalized = _normalize_profanity_word(word)
+    if not normalized:
+        return False
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO profanity_words (word, created_at) VALUES (%s, %s) ON CONFLICT (word) DO NOTHING",
+            (normalized, _now().isoformat()),
+        )
+        created = cur.rowcount > 0
+        conn.commit()
+        return created
+    finally:
+        release_conn(conn)
+
+
+def _remove_custom_profanity_word(word: str) -> bool:
+    normalized = _normalize_profanity_word(word)
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM profanity_words WHERE word=%s", (normalized,))
+        removed = cur.rowcount > 0
+        conn.commit()
+        return removed
+    finally:
+        release_conn(conn)
+
+
 def _contains_profanity(value: str) -> bool:
     normalized = unicodedata.normalize("NFKC", value or "").casefold().replace("ё", "е")
     normalized = normalized.translate(LATIN_LOOKALIKES)
-    normalized = re.sub(r"[^а-яa-z\s]", "", normalized)
+    normalized = re.sub(r"[^а-яa-z\\s]", "", normalized)
     words = re.findall(r"[а-яa-z]+", normalized)
     roots = tuple(root.replace("ё", "е") for root in PROFANITY_ROOTS)
-    for word in words:
-        candidates = (word, word[::-1])
-        if any(root in candidate for root in roots for candidate in candidates):
-            return True
-    return False
-
+    if any(root in candidate for word in words for candidate in (word, word[::-1]) for root in roots):
+        return True
+    return any(custom in normalized for custom in CUSTOM_PROFANITY_WORDS)
 
 def _upsert_group(chat, member_count=None):
     now = _now().isoformat()
@@ -573,8 +620,57 @@ async def everyone_command(message: Message, bot: Bot):
     if batch:
         await message.answer(" ".join(batch), parse_mode="HTML")
 
+@router.message(Command("addmate"))
+async def cmd_addmate(message: Message):
+    if not message.from_user or message.from_user.id != OWNER_ID:
+        await message.answer("⛔ Команда доступна только владельцу.")
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await message.answer("Использование: /addmate слово")
+        return
+    word = _normalize_profanity_word(parts[1])
+    try:
+        created = await asyncio.to_thread(_add_custom_profanity_word, word)
+        if created:
+            CUSTOM_PROFANITY_WORDS.add(word)
+            await message.answer(f"✅ Слово «{html.escape(word)}» добавлено в фильтр.")
+        else:
+            await message.answer(f"ℹ️ Слово «{html.escape(word)}» уже есть в фильтре.")
+    except Exception as e:
+        print(f"[ANTIMAT] Ошибка добавления слова: {e}")
+        await message.answer("Не удалось добавить слово. Попробуй позже.")
+
+
+@router.message(Command("remmate"))
+async def cmd_remmate(message: Message):
+    if not message.from_user or message.from_user.id != OWNER_ID:
+        await message.answer("⛔ Команда доступна только владельцу.")
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        await message.answer("Использование: /remmate слово")
+        return
+    word = _normalize_profanity_word(parts[1])
+    try:
+        removed = await asyncio.to_thread(_remove_custom_profanity_word, word)
+        if removed:
+            CUSTOM_PROFANITY_WORDS.discard(word)
+            await message.answer(f"✅ Слово «{html.escape(word)}» удалено из фильтра.")
+        else:
+            await message.answer(f"ℹ️ Слова «{html.escape(word)}» нет в фильтре.")
+    except Exception as e:
+        print(f"[ANTIMAT] Ошибка удаления слова: {e}")
+        await message.answer("Не удалось удалить слово. Попробуй позже.")
+
+
 def install_group_features(dp, bot):
     init_group_storage()
+    try:
+        CUSTOM_PROFANITY_WORDS.clear()
+        CUSTOM_PROFANITY_WORDS.update(_load_custom_profanity_words())
+    except Exception as e:
+        print(f"[ANTIMAT] Не удалось загрузить пользовательский словарь: {e}")
     dp.include_router(router)
     dp.message.outer_middleware(GroupMessageMiddleware(bot))
     dp.my_chat_member.register(_on_my_chat_member)
