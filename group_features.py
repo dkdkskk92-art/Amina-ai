@@ -154,7 +154,7 @@ def _remove_custom_profanity_word(word: str) -> bool:
 def _contains_profanity(value: str) -> bool:
     normalized = unicodedata.normalize("NFKC", value or "").casefold().replace("ё", "е")
     normalized = normalized.translate(LATIN_LOOKALIKES)
-    normalized = re.sub(r"[^а-яa-z\\s]", "", normalized)
+    normalized = re.sub(r"[^а-яa-z\s]", "", normalized)
     words = re.findall(r"[а-яa-z]+", normalized)
     roots = tuple(root.replace("ё", "е") for root in PROFANITY_ROOTS)
     if any(root in candidate for word in words for candidate in (word, word[::-1]) for root in roots):
