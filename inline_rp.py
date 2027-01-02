@@ -363,7 +363,8 @@ def install_inline_rp(dp, bot):
         text = f"{emoji} <b>{sender_link}</b> {action_text}"
         if custom:
             text += "\n\n💬 " + html.escape(custom)
-        await message.reply(text, parse_mode="HTML")
+        # Не отвечаем через reply: иначе Telegram повторно показывает исходную РП-команду «пнуть» в цитате.
+        await message.answer(text, parse_mode="HTML")
 
     @dp.callback_query(F.data.startswith("irp2:"))
     async def custom_rp(call: CallbackQuery):
