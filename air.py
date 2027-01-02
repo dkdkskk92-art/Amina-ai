@@ -14085,11 +14085,11 @@ async def cmd_channel(message: Message):
 #  CATCH-ALL
 # =====================================
 async def _not_group_feature_command(message: Message) -> bool:
-    """Пропускает команды статистики в дочерний router group_features."""
+    """Пропускает команды группового роутера в дочерний router group_features."""
     if not message.text:
         return True
     command = message.text.split(maxsplit=1)[0].split("@", 1)[0].lower()
-    return command not in {"/statgroup", "/topgroups"}
+    return command not in {"/statgroup", "/topgroups", "/addmate", "/remmate"}
 
 
 @dp.message(_not_group_feature_command)
